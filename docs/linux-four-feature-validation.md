@@ -59,7 +59,7 @@ d8d7cde7349f240f4284bb0adb0f99cc0309da342011665aff496aec0812b682
 
 最终仅结束本任务的游戏，退出码 0。专用 Steam 服务及输入桥已停止；默认用户目录内容和 mtime 完全一致，夹具源资源哈希一致。启动项清理保护曾拒绝覆盖，随后确认当前 EU4 启动选项已经为空，以只读核验保留当前 VDF 字节。
 
-## 最终 Windows 原生回归（2026-10-17）
+## Windows 原生登记回归（2026-10-17，CI 38973692833）
 
 在同一 CI **38973692833** 生成的 `EU4UnicodePatch-1.37.5-v0.1.14.zip` 上，用当前 Windows Steam EU4 1.37.5（`release_1.37.5`，revision `835bfdf8ca24c291a1b3f1b5bc72d47e7df1ae18`）重新运行了 14 组真实原生登记和资源加载夹具。游戏 EXE SHA256 为 `9ad3efe1af169f40ee577f9dae5debbc87af6fb8b5450fb345ebf110dc4d771a`；本次实际映射的 `eu4_unicode_patch.dll` SHA256 为 `3e63ec7995d401419d544f2279b6221cd37e48c69b2d5d546e95644654b3e9a1`，`VERSION.dll` 为 `d8d7cde7349f240f4284bb0adb0f99cc0309da342011665aff496aec0812b682`。每组都使用独立 userdir，运行器只读采集原生进程快照，没有 Frida 或远程写入。
 
@@ -69,16 +69,30 @@ d8d7cde7349f240f4284bb0adb0f99cc0309da342011665aff496aec0812b682
 
 详细证据见 `D:/Astra-Paradox/artifacts/windows-regression-2026-10-17/windows-regression-report.md`、`windows-regression-report.json`、`comparison.json`、`sources-before.json`，以及每组的 `launch.json`、`native-state.json`、`setup.log`、`error.log` 和 `eu4_unicode_patch.log`。原生进程已全部退出，未留下本任务启动的 EU4 进程。
 
-另外复跑了 CI Windows 构建目录中的 10 个可执行共享核心测试和 `executable_check.exe`。EXE 的 354 处代码/数据检查通过；玩家字库 D3D9、分页 GPU、IME、模组登记、姓名顺序、段落、旧文本和格式化测试通过。`native_font_atlas_tests --system-only` 因本机系统字体已经覆盖测试用 U+323B0 而不满足“系统缺字”的测试前置条件，返回 1；同一测试的 `--player` 模式通过，原始日志保留在 `D:/Astra-Paradox/artifacts/windows-regression-2026-10-17/ci-local-rerun/`。
+另外复跑了 CI Windows 构建目录中的 10 个可执行共享核心测试和 `executable_check.exe`。EXE 的 354 处代码/数据检查通过；玩家字库 D3D9、分页 GPU、IME、模组登记、姓名顺序、段落、旧文本和格式化测试通过。原 `native_font_atlas_tests --system-only` 运行误传包含 3 个可选字库的目录，返回 1；此前归因于系统字体覆盖有误。改传新建空字体目录后通过，旧失败日志与 `native-font-system-empty.log` 同时保留在 `D:/Astra-Paradox/artifacts/windows-regression-2026-10-17/ci-local-rerun/`。
 
 同一最终 DLL 还通过了无游戏入口的原生布局和导入回归：16 个宽度用例、1,589 个布局用例、11 个截断退出、6 个 UI 页面发射、6 个几何范围、4 个按钮格式参数、4 个地图标签适配、7 个多行编辑器，以及 8 个原生脚本词法导入值全部通过。测试映射当前 EXE、校验 354 处原生站点并使用 CI linker map，没有启动游戏或注入 Frida。
 
-用户随后明确允许注入后，又在最终 DLL 上完成了两次真实 Windows 进程观察。路径回归对 ASCII、中文、补充平面、Emoji、U+10FFFF、5 字节容量和 10 个高位/大小写比较方向全部通过；启动导入回归实际捕获 `FE_SINGLE_PLAYER`、`FE_MULTI_PLAYER`、`FE_TUTORIAL` 三个中文键的导入和注册 UTF-8 字节，脚本错误为 0。证据为 `D:/Astra-Paradox/artifacts/windows-regression-2026-10-17/private/path-trace.jsonl` 和 `import-trace.jsonl`；两个被附加的游戏进程均由测试器结束。
+用户随后明确允许注入后，又在最终 DLL 上完成了两次真实 Windows 进程观察。路径回归对 ASCII、中文、补充平面、Emoji、U+10FFFF、5 字节容量和 18 个高位/大小写比较方向全部通过；启动导入回归实际捕获 `FE_SINGLE_PLAYER`、`FE_MULTI_PLAYER`、`FE_TUTORIAL` 三个中文键的导入和注册 UTF-8 字节，脚本错误为 0。证据为 `D:/Astra-Paradox/artifacts/windows-regression-2026-10-17/private/path-trace.jsonl` 和 `import-trace.jsonl`；两个被附加的游戏进程均由测试器结束。
+
+## Windows 输入与界面收尾（2026-10-17，CI 39026513308）
+
+后续真实回归发现窄框在 `A \u0301中Z` 等组合空格处可能无法推进，原生行构造器还会以 LF 覆盖组合符末字节。`plugin.cpp` 将断点向后对齐完整字素，`native_editor_text.cpp` 的独立 `construct_editor_space_row` 在 RVA `0x1539620` 保留组合空格完整字节，并通过游戏字符串赋值函数追加合成 LF、设置原生 synthetic 标记。普通空格保持原生构造路径。新增构造器及末字节替换校验，站点数为 356。
+
+最终功能源码 `65718f777efbe6d9bff0b22cfd1af7fab72294f6`，CI **39026513308** Windows **27/27**、Arch **18/18**。CI 包的合并测试源码为 `b3c671773417b73d5a8a470d5136515b75383eb3`。本次 DLL SHA256 为 `77e1e1d938056160292ce8da331af70ba8438578cb001628d794ee291ea237d3`，VERSION.dll 为 `af256719b066df7dfb0214267bc2034456f0c13ff611ba75b6d185bf488118a1`。前述 14 组登记和导入/路径矩阵仍归属旧 DLL，没有重新归属新产物。
+
+新 DLL 的原生映射布局包含 16 个宽度、1,589 个布局、10 个多行编辑器测试组，新增三组窄框组合空格回归通过。真实游戏中另完成 16 项编辑操作、18 组选区/27 步、11 组光标几何/474 像素采样、8 组外交查询（各扫描 185 个候选）、7 组 IME 策略和五种字号的 64 次原生字体寿命检查。两个失效选区 anchor 收拢到 caret，与旧严格校验器不同；文本、caret、活动选区和行均符合预期，旧差异保留。
+
+真实微软拼音通过 OS 按键产生 `ceshi` 预编辑及“测试”候选，确认后原生文档和外交查询均为“测试”，caret=6。预编辑截图有效，但预编辑文档快照误取过期 serial 200，不作为即时文档证据；完整 OS 快捷键矩阵也没有验收。旧零填充伪 widget 引起的几何夹具崩溃、旧 IME 标志断言和两个直接写 UTF-8 字节内部 caret 的用例均保留并明确区分，未计入通过项。
+
+最终 setup.log 有 `宿敌`、`敌对关系`，无主汉化地图字库缺失；实际地图和国家介绍截图已保存。地图北侧木纹/金色装饰经原版 Mapitems 材质对照，属于原生边框；撤回此前“字体夹具污染 GPU 状态”的未经证实归因。
+
+完整说明与机器记录为 `D:/Astra-Paradox/artifacts/windows-regression-2026-10-17/windows-ui-closeout.md`、`windows-ui-closeout.json` 和 `ui-matrix/final-evidence-audit.json`。源保护审计仅覆盖原清单中的 EXE、7 个源描述符和两份地图字库；这些文件哈希一致。最终测试 PID 2680 已由测试器结束（exit_code=15），PID 19120 也已退出；其他工作区进程保持原状。PR 仍为 Draft。
 
 ## 发布前仍未覆盖的范围
 
-- 本轮 Windows 已完成 14 组模组登记、原始名称依赖和资源挂载原生回归；四组 Linux 专属输入、段落和外交交互的 Windows UI 操作矩阵仍未覆盖。
-- Windows 共享核心二次回归中仅有系统字体缺字对照因本机字体覆盖而不满足前置条件；这不代表补丁功能失败，换用具有相同字体前置条件的 CI/隔离环境后才能把该对照记为通过。
+- Windows 输入、选区、几何、外交和字体寿命已有上述限定矩阵；完整 OS 快捷键、IME 即时预编辑文档快照，以及 Windows 姓名/Steam 状态的同等游戏矩阵仍未覆盖。
+- 本轮新增代码限定 Windows 编辑器。Linux 游戏验收仍归属先前固定 SO；最终 Arch CI 通过，未下载最后一个 Arch 包再次比对哈希或重跑 Linux 游戏。
 - 更广的编辑控件、密码框、缩放矩阵，缓存淘汰/token 耗尽压力测试仍待完成。
 - 实体 GPU、Wayland、其他发行版和旧系统 ABI 未验证。
 - Steam 好友端远程显示未验证；accepted=1 只证明真实本地接口交接。
