@@ -1,6 +1,7 @@
 #include "linux/native.hpp"
 #include "legacy_text.hpp"
 #include <array>
+#include <cstdint>
 #include <atomic>
 #include <cstring>
 

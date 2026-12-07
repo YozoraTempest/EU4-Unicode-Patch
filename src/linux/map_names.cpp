@@ -3,6 +3,9 @@
 #include "unicode_text.hpp"
 #include "legacy_text.hpp"
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <cstring>
 #include <string>
 

@@ -1,7 +1,10 @@
 #include "linux/script_legacy.hpp"
 #include "legacy_text.hpp"
+#include "unicode_text.hpp"
 #include <atomic>
+#include <cstddef>
 #include <cstring>
+#include <string_view>
 namespace eu4unicode::linux_native {
 namespace {
 SafetyHookInline* token_hook=nullptr;

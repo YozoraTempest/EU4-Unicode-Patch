@@ -2,6 +2,9 @@
 #include "legacy_text.hpp"
 #include "unicode_text.hpp"
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
 #include "yaml_input.hpp"
 
 namespace eu4unicode::linux_native {

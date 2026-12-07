@@ -5,6 +5,11 @@
 #include "unicode_text.hpp"
 #include "legacy_text.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <string_view>
 #include <atomic>
 #include <cstring>
 #include <cmath>

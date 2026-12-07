@@ -5,6 +5,11 @@
 #include "legacy_text.hpp"
 #include "search_resources.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <iterator>
+#include <string_view>
 #include <atomic>
 #include <string>
 

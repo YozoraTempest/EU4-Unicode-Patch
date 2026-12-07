@@ -4,6 +4,9 @@
 #include "glyph_registry.hpp"
 #include "linux/font_pages.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <string>
 #include <array>
 #include <atomic>
 #include <cstring>

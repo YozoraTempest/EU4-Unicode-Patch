@@ -1,6 +1,8 @@
 #include "linux/script_legacy.hpp"
 #include "legacy_text.hpp"
 #include <array>
+#include <cstdint>
+#include <string>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
