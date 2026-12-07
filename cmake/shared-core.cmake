@@ -7,7 +7,7 @@ set(EU4_UNICODE_CORE_TARGETS
     unicode_text unicode_services formatted_text unicode_editor unicode_search
     glyph_registry font_draw_batches font_assets name_policy)
 
-add_library(unicode_text STATIC src/unicode_text.cpp src/native_text_event.cpp src/yaml_input.cpp)
+add_library(unicode_text STATIC src/unicode_text.cpp src/native_text_event.cpp src/yaml_input.cpp src/legacy_text.cpp)
 target_include_directories(unicode_text PUBLIC include PRIVATE vendor/utfcpp/source)
 add_library(unicode_services STATIC src/unicode_services.cpp)
 target_link_libraries(unicode_services PUBLIC unicode_text ${EU4_UNICODE_ICU_LIBRARIES})

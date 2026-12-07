@@ -2,6 +2,7 @@
 #include "linux/plugin_runtime.hpp"
 #include "unicode_search.hpp"
 #include "unicode_text.hpp"
+#include "legacy_text.hpp"
 #include "search_resources.hpp"
 #include <algorithm>
 #include <atomic>
@@ -18,10 +19,11 @@ bool search_normalization(std::uintptr_t caller) noexcept {
     return std::find(std::begin(sites),std::end(sites),caller)!=std::end(sites);
 }
 void normalize(String* value,SafetyHookInline* original,std::uintptr_t caller) {
-    if(!search_normalization(caller)||!valid_utf8(value->view())) {
-        original->call<void>(value);return;
-    }
-    const auto key=latin_search_key(value->view());
+    if(!search_normalization(caller)) { original->call<void>(value);return; }
+    const auto converted=normalize_legacy_text(value->view(),LegacyHint::consumer_guard);
+    if(converted.error!=LegacyError::none) { original->call<void>(value);return; }
+    if(converted.modified) eu4unicode::record_legacy_consumer_fallback();
+    const auto key=latin_search_key(converted.text);
     reinterpret_cast<void*(*)(void*,std::size_t,std::size_t,const char*,std::size_t)>(
         0x25a3f30)(value,0,value->size,key.data(),key.size());
 }
@@ -35,30 +37,43 @@ int find(const String* name,const String* query,int start) {
     const auto caller=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
     if(caller!=0x1a8bcf5&&caller!=0x1cad0d1&&caller!=0x1cad166)
         return find_hook->call<int>(name,query,start);
+    try {
     if(start<0||static_cast<std::size_t>(start)>name->size) return -1;
-    const auto candidate=name->view().substr(start);
+    const auto converted_name=normalize_legacy_text(name->view().substr(start),LegacyHint::consumer_guard);
+    const auto converted_query=normalize_legacy_text(query->view(),LegacyHint::consumer_guard);
+    if(converted_name.error!=LegacyError::none||converted_query.error!=LegacyError::none) return -1;
+    if(converted_name.modified||converted_query.modified) eu4unicode::record_legacy_consumer_fallback();
+    const auto candidate=std::string_view(converted_name.text);
+    const auto query_text=std::string_view(converted_query.text);
     bool found;
-    if(caller==0x1a8bcf5) found=display_search_contains(candidate,query->view());
+    if(caller==0x1a8bcf5) found=display_search_contains(candidate,query_text);
     else {
         // Goto's Find branch is the strict filter or its preferred substring
         // tier. Tolerant pinyin belongs in the following native distance tier;
         // treating it as a direct hit bypasses ranking and exact-only mode.
-        const auto quality=display_search_distance(candidate,query->view());
+        const auto quality=display_search_distance(candidate,query_text);
         found=quality>=0&&quality<=1;
     }
     if(found) matches.fetch_add(1,std::memory_order_relaxed);
     // Verified consumers use only found/not-found, never the returned offset.
     return found?0:-1;
+    } catch(...) { return -1; }
 }
 int distance(const String* name,const String* query) {
     const auto caller=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
     if(caller!=0x1cad1e1&&caller!=0x1cad206)
         return distance_hook->call<int>(name,query);
-    const auto matched=display_search_distance(name->view(),query->view());
+    try {
+    const auto normalized_name=normalize_legacy_text(name->view(),LegacyHint::consumer_guard);
+    const auto normalized_query=normalize_legacy_text(query->view(),LegacyHint::consumer_guard);
+    if(normalized_name.error!=LegacyError::none||normalized_query.error!=LegacyError::none) return -1;
+    if(normalized_name.modified||normalized_query.modified) eu4unicode::record_legacy_consumer_fallback();
+    const auto matched=display_search_distance(normalized_name.text,normalized_query.text);
     if(matched>=0) return matched;
-    const auto keys=display_search_latin_keys(name->view(),query->view());
+    const auto keys=display_search_latin_keys(normalized_name.text,normalized_query.text);
     const auto name_key=borrowed_string(keys.first),query_key=borrowed_string(keys.second);
     return distance_hook->call<int>(&name_key,&query_key);
+    } catch(...) { return -1; }
 }
 }
 void prepare_search(Hooks& hooks) {

@@ -1,4 +1,5 @@
 #include "linux/native.hpp"
+#include "legacy_text.hpp"
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -20,8 +21,9 @@ void skip_signature(void* lexer) {
     const auto read=reinterpret_cast<bool(*)(void*,void*,int)>(table[0x20/8]);
     const bool complete=read(input,header.data(),static_cast<int>(header.size()));
     if(complete&&header==std::array<unsigned char,3>{0xef,0xbb,0xbf}) {
-        consumed.fetch_add(1,std::memory_order_relaxed);return;
+        consumed.fetch_add(1,std::memory_order_relaxed);reset_lexer_hint(lexer,true);return;
     }
+    reset_lexer_hint(lexer,false);
     // Restore every non-signature probe, including a short/failed stream read.
     // The memory stream is all-or-nothing; other CFile implementations may
     // advance their cursor before reporting an incomplete read.

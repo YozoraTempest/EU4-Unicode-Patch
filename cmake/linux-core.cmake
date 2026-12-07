@@ -38,11 +38,11 @@ target_include_directories(localized_format PUBLIC include)
 add_executable(localized_format_tests tests/localized_format_tests.cpp)
 target_link_libraries(localized_format_tests PRIVATE localized_format)
 add_test(NAME localized_format COMMAND localized_format_tests)
-add_executable(legacy_text_tests tests/legacy_text_tests.cpp src/legacy_text.cpp src/native_legacy_import.cpp)
+add_executable(legacy_text_tests tests/legacy_text_tests.cpp src/native_legacy_import.cpp)
 target_include_directories(legacy_text_tests PRIVATE include)
 target_link_libraries(legacy_text_tests PRIVATE unicode_text)
 add_test(NAME legacy_text COMMAND legacy_text_tests)
-add_executable(linux_script_legacy_tests tests/linux_script_legacy_tests.cpp src/linux/script_legacy.cpp src/legacy_text.cpp)
+add_executable(linux_script_legacy_tests tests/linux_script_legacy_tests.cpp src/linux/script_legacy.cpp)
 target_include_directories(linux_script_legacy_tests PRIVATE include)
 target_compile_features(linux_script_legacy_tests PRIVATE cxx_std_23)
 target_link_libraries(linux_script_legacy_tests PRIVATE unicode_text safetyhook::safetyhook)
@@ -111,7 +111,7 @@ add_library(EU4UnicodePatchLinux SHARED
     src/linux/localization.cpp src/linux/script_bom.cpp src/linux/bitmap_fonts.cpp src/linux/text_layout.cpp src/linux/map_names.cpp
     src/linux/font_pages.cpp src/linux/font_draw.cpp src/linux/paragraph.cpp src/linux/paragraph_fit.cpp
     src/linux/mod_registry.cpp src/linux/editor_input.cpp src/linux/editor_layout.cpp src/linux/editor_mutation.cpp
-    src/linux/multiplayer_name.cpp src/linux/save_names.cpp src/linux/search.cpp src/linux/ime.cpp src/linux/ime_presentation.cpp src/linux/name_presence.cpp src/legacy_text.cpp)
+    src/linux/multiplayer_name.cpp src/linux/save_names.cpp src/linux/search.cpp src/linux/ime.cpp src/linux/ime_presentation.cpp src/linux/name_presence.cpp)
 target_include_directories(EU4UnicodePatchLinux PRIVATE include vendor/picosha2)
 target_compile_features(EU4UnicodePatchLinux PRIVATE cxx_std_23)
 target_compile_options(EU4UnicodePatchLinux PRIVATE -Wall -Wextra -Wpedantic)

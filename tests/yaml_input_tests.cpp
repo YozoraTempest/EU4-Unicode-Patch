@@ -16,7 +16,9 @@ int main() {
     check(!yaml_parse_buffer({}),"empty input remains native");
     for(const auto invalid:{std::string("\xef"),std::string("\xef\xbb"),std::string("\xc0\xaf"),
                             std::string("\xed\xa0\x80"),std::string("\xf4\x90\x80\x80")})
-        check(!yaml_parse_buffer(invalid),"malformed UTF-8 is not normalized");
+        check(!yaml_parse_buffer(invalid),"malformed non-YAML UTF-8 is not normalized");
+    const std::string cp1252_yaml="l_english:\n key:0 \"M\xfc nchen\"\n";
+    check(yaml_parse_buffer(cp1252_yaml).has_value(),"CP1252 YAML values receive an UTF-8 parser buffer");
     check(yaml_parse_buffer("l_english:\n key:0 \"ASCII\"\n").has_value(),"ASCII is valid UTF-8");
     check(yaml_parse_buffer("l_english:\n key:0 \"\x10-N\"\n").has_value(),"legacy ASCII payload remains available to import hook");
     std::cout<<"Native YAML input normalization passed\n";

@@ -1,8 +1,10 @@
 #include "linux/native.hpp"
 #include "linux/paragraph.hpp"
 #include "unicode_text.hpp"
+#include "legacy_text.hpp"
 #include <atomic>
 #include <cstring>
+#include <string>
 
 namespace eu4unicode::linux_native {
 namespace {
@@ -34,6 +36,13 @@ void country_shape(safetyhook::Context& context) noexcept {
     if(!country_scope) return;
     try {
         auto source=reinterpret_cast<String*>(context.rbp-0x110);
+        String normalized_source{};
+        std::string normalized;
+        const auto converted=normalize_legacy_text(source->view(),LegacyHint::consumer_guard);
+        if(converted.error==LegacyError::none&&converted.modified) {
+            normalized=converted.text;normalized_source=borrowed_string(normalized);
+            source=&normalized_source;eu4unicode::record_legacy_consumer_fallback();
+        }
         const auto font=member<void*>(reinterpret_cast<void*>(context.r13),0x30);
         const auto prepared=country_scope->prepare(source,32000.f*member<float>(font,0x940),false,false,"map-country");
         if(prepared==source) return;
@@ -53,6 +62,13 @@ void province_shape(safetyhook::Context& context) noexcept {
         // End the previous borrowed invocation before installing this one.
         province_scope->paragraph.reset();
         auto source=reinterpret_cast<const String*>(context.rax);
+        String normalized_source{};
+        std::string normalized;
+        const auto converted=normalize_legacy_text(source->view(),LegacyHint::consumer_guard);
+        if(converted.error==LegacyError::none&&converted.modified) {
+            normalized=converted.text;normalized_source=borrowed_string(normalized);source=&normalized_source;
+            eu4unicode::record_legacy_consumer_fallback();
+        }
         auto paragraph=std::make_unique<ParagraphScope>(reinterpret_cast<void*>(context.r12),source);
         const auto prepared=paragraph->prepare(source,32000.f*member<float>(reinterpret_cast<void*>(context.r12),0x940),false,false,"map-province");
         context.rax=reinterpret_cast<std::uintptr_t>(prepared);
@@ -62,10 +78,12 @@ void province_shape(safetyhook::Context& context) noexcept {
 }
 void count(safetyhook::Context& context,std::uintptr_t next) {
     const auto text=reinterpret_cast<const String*>(context.rdi)->view();
-    if(!valid_utf8(text)) return;
     std::size_t characters=0;
     auto rest=text;
-    while(!rest.empty()) { rest.remove_prefix(decode(rest).bytes);++characters; }
+    while(!rest.empty()) {
+        const auto unit=decode(rest);
+        rest.remove_prefix(unit.valid?unit.bytes:1);++characters;
+    }
     context.rax=characters;context.rip=next;
 }
 void label_count(safetyhook::Context& context) { count(context,0x1b5f32c); }
@@ -79,7 +97,6 @@ std::string_view scalar_at(std::string_view text,std::size_t ordinal) {
 void append_spacing_scalar(safetyhook::Context& context,bool last) noexcept {
     try {
         const auto source=reinterpret_cast<const String*>(context.rbp-0x150)->view();
-        if(!valid_utf8(source)) return;
         auto part=scalar_at(source,context.r12);
         if(last) {
             auto rest=source;
@@ -96,7 +113,6 @@ void spacing_character(safetyhook::Context& context) { append_spacing_scalar(con
 void spacing_last(safetyhook::Context& context) { append_spacing_scalar(context,true); }
 void character(safetyhook::Context& context) {
     auto text=reinterpret_cast<const String*>(context.rdi)->view();
-    if(!valid_utf8(text)) return;
     std::size_t offset=0;
     for(std::size_t index=0;index<context.rsi&&!text.empty();++index) {
         const auto bytes=decode(text).bytes;offset+=bytes;text.remove_prefix(bytes);

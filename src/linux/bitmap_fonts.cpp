@@ -1,5 +1,6 @@
 #include "linux/native.hpp"
 #include "unicode_text.hpp"
+#include "legacy_text.hpp"
 #include "glyph_registry.hpp"
 #include "linux/font_pages.hpp"
 #include <algorithm>
@@ -19,7 +20,7 @@ template<class T> T read(std::uintptr_t address) noexcept {
 }
 Scalar scalar(const char* text,std::size_t remaining) noexcept {
     auto result=decode({text,std::min<std::size_t>(4,remaining)});
-    if(!result.valid) return {static_cast<unsigned char>(*text),1,false};
+    if(!result.valid) return {cp1252_scalar(static_cast<unsigned char>(*text)),1,false};
     return result;
 }
 Scalar scalar_z(const char* text) noexcept {
@@ -34,10 +35,11 @@ bool printable_byte(std::uint32_t code) noexcept {
     return (code>=0x20&&code<0x7f)||(code>=0xa0&&code<=255);
 }
 bool needs_lookup(Scalar unit,std::uintptr_t table) noexcept {
-    return unit.bytes!=1||(printable_byte(unit.value)&&!read<void*>(table+unit.value*8));
+    return unit.bytes!=1||(unit.value<=255&&printable_byte(unit.value)&&!read<void*>(table+unit.value*8));
 }
 void missing_byte(std::uintptr_t& destination,std::uintptr_t table,std::uint32_t code,
                   std::source_location source=std::source_location::current()) noexcept {
+    if(!destination&&code>=0x80&&code<=0x9f) code=cp1252_scalar(static_cast<unsigned char>(code));
     if(!destination&&printable_byte(code)) destination=reinterpret_cast<std::uintptr_t>(glyph(table,code,source));
 }
 // These sites are after native format parsing and the fixed-array lookup.
