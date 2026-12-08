@@ -11,6 +11,7 @@ NativeScriptTokenRead original_binary_token=nullptr;
 LegacyImportDiagnostic legacy_import_diagnostic=nullptr;
 namespace {
 std::atomic<std::uint64_t> localization{0},script{0},binary{0},sequences{0},relocated{0},rejected{0};
+std::atomic<std::uint64_t> script_wrapped{0},script_raw{0},script_cp1252{0},binary_raw{0},binary_cp1252{0},cp1252_overflow{0};
 void diagnose(std::string_view source,int line,std::string_view key,std::size_t offset,const char* error) {
     rejected.fetch_add(1,std::memory_order_relaxed);
     if(legacy_import_diagnostic) legacy_import_diagnostic(source,line,key,offset,error);
@@ -39,18 +40,21 @@ LegacyImportCounts legacy_import_counts() noexcept {
     return {localization.load(std::memory_order_relaxed),script.load(std::memory_order_relaxed),
             binary.load(std::memory_order_relaxed),
             sequences.load(std::memory_order_relaxed),relocated.load(std::memory_order_relaxed),
-            rejected.load(std::memory_order_relaxed)};
+            rejected.load(std::memory_order_relaxed),script_wrapped.load(std::memory_order_relaxed),
+            script_raw.load(std::memory_order_relaxed),script_cp1252.load(std::memory_order_relaxed),
+            binary_raw.load(std::memory_order_relaxed),binary_cp1252.load(std::memory_order_relaxed),
+            cp1252_overflow.load(std::memory_order_relaxed),legacy_consumer_fallback_count()};
 }
 void import_legacy_localization(const EngineString* key,const EngineString* value,
                                int version,int,const NativeLocalizationContext* context) noexcept {
     const auto key_text=std::string_view(key->data(),static_cast<std::size_t>(key->size));
     const auto text=std::string_view(value->data(),static_cast<std::size_t>(value->size));
     try {
-        if(contains_legacy_escape(text)) {
-            const auto decoded=decode_legacy_text(text,LegacyPayload::cp1252_in_utf8);
-            if(decoded.error!=LegacyError::none) {
-                diagnose("localization",context->line,key_text,decoded.error_offset,legacy_error_name(decoded.error));return;
-            }
+        const auto decoded=normalize_legacy_text(text,LegacyHint::localization_yml);
+        if(decoded.error!=LegacyError::none) {
+            diagnose("localization",context->line,key_text,decoded.error_offset,legacy_error_name(decoded.error));return;
+        }
+        if(decoded.modified) {
             // The native registration routine copies both C strings into its
             // collection; this buffer is borrowed only for the duration of it.
             register_imported_text(context->collection,key->data(),decoded.text.c_str(),
@@ -64,21 +68,35 @@ void import_legacy_localization(const EngineString* key,const EngineString* valu
 }
 bool convert_legacy_script_token(NativeScriptLexer* lexer) noexcept {
     try {
-        const auto decoded=import_legacy_script_buffer(lexer->text,sizeof(lexer->text),lexer->token_type);
+        std::size_t length=0;while(length<sizeof(lexer->text)&&lexer->text[length]) ++length;
+        const auto before=std::string_view(lexer->text,length);
+        if(!valid_utf8(before)) note_lexer_raw_bytes(lexer);
+        const auto decoded=import_legacy_script_buffer(lexer->text,sizeof(lexer->text),lexer->token_type,lexer_hint(lexer),lexer);
         if(decoded.error!=LegacyError::none) {
             script_error(lexer,decoded.error_offset,legacy_error_name(decoded.error));lexer->text[0]=0;return false;
         }
-        if(decoded.sequences) record(decoded,script);
+        if(decoded.cp1252_overflow) { ++cp1252_overflow; note_lexer_raw_bytes(lexer); return true; }
+        if(decoded.modified||decoded.sequences) {
+            if(decoded.wrapped) ++script_wrapped;
+            if(decoded.raw) ++script_raw;
+            if(decoded.cp1252) ++script_cp1252;
+            record(decoded,script);
+        }
         return true;
     } catch(...) {script_error(lexer,0,"text import failed");lexer->text[0]=0;return false;}
 }
 bool convert_legacy_binary_token(NativeScriptLexer* lexer) noexcept {
     try {
-        const auto decoded=import_legacy_binary_buffer(lexer->text,sizeof(lexer->text),lexer->token_type);
+        const auto decoded=import_legacy_binary_buffer(lexer->text,sizeof(lexer->text),lexer->token_type,LegacyHint::binary_save,lexer);
         if(decoded.error!=LegacyError::none) {
             script_error(lexer,decoded.error_offset,legacy_error_name(decoded.error),"binary token");return false;
         }
-        if(decoded.sequences) record(decoded,binary);
+        if(decoded.cp1252_overflow) { ++cp1252_overflow; return true; }
+        if(decoded.modified||decoded.sequences) {
+            if(decoded.raw) ++binary_raw;
+            if(decoded.cp1252) ++binary_cp1252;
+            record(decoded,binary);
+        }
         return true;
     } catch(...) {
         script_error(lexer,0,"text import failed","binary token");lexer->text[0]=0;return false;

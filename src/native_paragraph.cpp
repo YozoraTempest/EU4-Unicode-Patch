@@ -1,6 +1,7 @@
 #include "native_paragraph.hpp"
 #include "native_font_atlas.hpp"
 #include "unicode_text.hpp"
+#include "legacy_text.hpp"
 #include "formatted_text.hpp"
 #include "formatted_paragraph.hpp"
 #include <array>
@@ -86,7 +87,23 @@ const EngineString* begin_paragraph(void* font,const EngineString* source,float 
     auto& scope=scopes[index];scope={};
     try {
         if(!source||!font) return source;
-        const auto text=std::string_view(source->data(),static_cast<std::size_t>(source->size));
+        const auto source_text=std::string_view(source->data(),static_cast<std::size_t>(source->size));
+        std::string normalized;
+        EngineString normalized_source{};
+        const EngineString* effective_source=source;
+        auto text=source_text;
+        if(!formatted||has_non_format_legacy_bytes(text)) {
+            const auto converted=normalize_legacy_text(text,LegacyHint::consumer_guard);
+            if(converted.error==LegacyError::none&&converted.modified) {
+                normalized=converted.text;
+                normalized_source.storage.pointer=normalized.c_str();
+                normalized_source.size=normalized.size();
+                normalized_source.capacity=(std::max)(normalized.size(),std::uint64_t{16});
+                effective_source=&normalized_source;
+                text=normalized;
+                record_legacy_consumer_fallback();
+            }
+        }
         // The popup renderer has no country-flag or native-symbol branch.
         // Retain its drawing and measurement contract for these commands.
         if(renderer==Renderer::popup&&formatted) for(std::size_t offset=0;offset<text.size();) {
@@ -147,7 +164,15 @@ const EngineString* prepare_native_map_paragraph(void* font,const EngineString* 
     if(!source||!depth||depth>scopes.size()||!scopes[depth-1].map) return source;
     auto& scope=scopes[depth-1];
     try {
-        const auto text=std::string_view(source->data(),static_cast<std::size_t>(source->size));
+        const auto source_text=std::string_view(source->data(),static_cast<std::size_t>(source->size));
+        std::string normalized;
+        auto text=source_text;
+        if(has_non_format_legacy_bytes(text)) {
+            const auto converted=normalize_legacy_text(text,LegacyHint::consumer_guard);
+            if(converted.error==LegacyError::none&&converted.modified) {
+                normalized=converted.text;text=normalized;record_legacy_consumer_fallback();
+            }
+        }
         if(!dynamic_map_font(font)||text.find_first_of("\r\n")!=std::string_view::npos||scope.map_paragraphs.size()>=4096) return source;
         const auto geometry=font_paragraph_geometry(font,text,32767,false,false);
         if(!geometry) return source;
@@ -229,4 +254,5 @@ int measure_paragraph_height(void* font,const EngineString* source,int width,int
     LookupMask mask;return original_text_height(font,source,width,height,margin,formatted);
 }
 void configure_paragraph_log(void(*log)(const char*)) noexcept { logger=log;reported_error=false;reported_shaping=0; }
+void configure_paragraph_fallback(void(*log)(const char*)) noexcept { configure_paragraph_log(log); }
 }

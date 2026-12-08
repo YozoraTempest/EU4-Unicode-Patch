@@ -31,6 +31,7 @@ using NativeTextHeight=int(*)(void*,const EngineString*,int,int,const int*,bool)
 extern NativeTextHeight original_text_height;
 int measure_paragraph_height(void* font,const EngineString* source,int width,int height,const int* margin,bool formatted);
 void configure_paragraph_log(void(*log)(const char*)) noexcept;
+void configure_paragraph_fallback(void(*log)(const char*)) noexcept;
 using NativeParagraphColor=bool(*)(void*,unsigned char,std::uint32_t*);
 extern NativeParagraphColor native_paragraph_color;
 }

@@ -408,6 +408,9 @@ button_icon_copy_inline:
     inc r14d
 button_icon_copy_end:
     RESTORE_CONTEXT
+    ; Appending the UTF-8 icon tail can move the temporary string to heap storage.
+    ; Native layout uses RBX as the cached data pointer when capacity is at least 16.
+    mov rbx, [rsp+78h]
     mov byte ptr [rbp+rdx+0a0h], 0
     jmp qword ptr [g_button_icon_copy_return]
 button_icon_copy_hook ENDP

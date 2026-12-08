@@ -2,6 +2,7 @@
 #include "executable_compatibility.hpp"
 #include <MinHook.h>
 #include "unicode_text.hpp"
+#include "legacy_text.hpp"
 #include "unicode_services.hpp"
 #include "formatted_text.hpp"
 #include "formatted_text_cache.hpp"
@@ -848,6 +849,12 @@ void log_legacy_import_counts() {
         static_cast<unsigned long long>(counts.relocated),
         static_cast<unsigned long long>(counts.rejected));
     log(message);
+    std::snprintf(message,sizeof(message),"Legacy import detail: wrapped=%llu raw=%llu script_cp1252=%llu binary_raw=%llu binary_cp1252=%llu cp1252_overflow=%llu consumer_fallback=%llu.",
+        static_cast<unsigned long long>(counts.script_wrapped),static_cast<unsigned long long>(counts.script_raw),
+        static_cast<unsigned long long>(counts.script_cp1252),static_cast<unsigned long long>(counts.binary_raw),
+        static_cast<unsigned long long>(counts.binary_cp1252),static_cast<unsigned long long>(counts.cp1252_overflow),
+        static_cast<unsigned long long>(counts.consumer_fallback));
+    log(message);
 }
 
 std::vector<std::byte> bytes(const char* hex) {
@@ -1019,10 +1026,20 @@ const EngineString* begin_popup_paragraph(void* font,const EngineString* source,
 }
 void end_main_paragraph() noexcept { eu4unicode::end_native_paragraph(); }
 void shape_country_map_text(void* font,EngineString* source) noexcept {
+    if(source) {
+        const auto text=std::string_view(source->data(),static_cast<std::size_t>(source->size));
+        const auto converted=eu4unicode::normalize_legacy_text(text,eu4unicode::LegacyHint::consumer_guard);
+        if(converted.error==eu4unicode::LegacyError::none&&converted.modified) {
+            reinterpret_cast<eu4unicode::NativeStringAssignment>(image+0x95110)(source,converted.text.data(),converted.text.size());
+            eu4unicode::record_legacy_consumer_fallback();
+        }
+    }
     const auto draw=eu4unicode::prepare_native_map_paragraph(font,source);
     if(draw!=source) reinterpret_cast<eu4unicode::NativeStringAssignment>(image+0x95110)(source,draw->data(),draw->size);
 }
-const void* shape_province_map_text(void* font,const void* source) noexcept { return eu4unicode::prepare_native_map_label(font,source); }
+const void* shape_province_map_text(void* font,const void* source) noexcept {
+    return eu4unicode::prepare_native_map_label(font,source);
+}
 bool map_paragraph_active() noexcept { return eu4unicode::native_map_paragraph_active(); }
 std::size_t next_layout_scalar(const EngineString* source,std::size_t offset) noexcept {
     return eu4unicode::native_scalar_next({source->data(),static_cast<std::size_t>(source->size)},offset);
@@ -1052,7 +1069,7 @@ std::uint64_t decode_z(const char* text) noexcept {
     const auto scalar=eu4unicode::decode({text,length});
     // Engine-owned compiled literals still include Windows-1252 bytes. This
     // adapter is confined to glyph lookup; localization input remains strict.
-    const auto slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):static_cast<unsigned char>(*text);
+    const auto slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):eu4unicode::cp1252_scalar(static_cast<unsigned char>(*text));
     const auto consumed=scalar.bytes?scalar.bytes:1;
     return slot | (static_cast<std::uint64_t>(consumed-1)<<32);
 }
@@ -1060,7 +1077,7 @@ std::uint64_t copy_scalar(const char* source,std::size_t remaining,char* destina
     auto scalar=eu4unicode::decode({source,remaining});
     const auto consumed=scalar.bytes?scalar.bytes:1;
     last_scalar_bytes=static_cast<std::uint32_t>(consumed);
-    last_slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):static_cast<unsigned char>(*source);
+    last_slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):eu4unicode::cp1252_scalar(static_cast<unsigned char>(*source));
     if(consumed<=available) std::memcpy(destination,source,consumed);
     return last_slot | (static_cast<std::uint64_t>(consumed-1)<<32);
 }
