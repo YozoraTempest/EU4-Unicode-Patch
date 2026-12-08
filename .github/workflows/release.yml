@@ -1,12 +1,8 @@
 name: Release
 
 on:
-  pull_request:
-    branches: [main]
-    types: [closed]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -16,20 +12,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.preflight.outputs.commit }}
+      skip: ${{ steps.preflight.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release tag, source and version
+        id: preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          pwsh -NoProfile -File ./tools/publish-release.ps1 -Channel Release -ReleaseTag "$RELEASE_TAG" -CheckOnly
+          printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   linux:
-    if: >-
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.head.ref == 'develop' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    needs: source
+    if: needs.source.outputs.skip != 'true'
     uses: ./.github/workflows/linux-player.yml
     with:
-      source: ${{ github.event.pull_request.merge_commit_sha }}
+      source: ${{ needs.source.outputs.commit }}
   release:
-    needs: linux
-    if: >-
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.head.ref == 'develop' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    needs: [source, linux]
     runs-on: windows-2022
     timeout-minutes: 30
     permissions:
@@ -40,19 +48,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ needs.source.outputs.commit }}
+          fetch-depth: 0
           submodules: recursive
           persist-credentials: false
-      - name: Check release version
-        id: preflight
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: pwsh -NoProfile -File ./tools/publish-release.ps1 -Channel Release -CheckOnly
       - name: Build, test and package
-        if: steps.preflight.outputs.skip != 'true'
         run: pwsh -NoProfile -File ./tools/ci.ps1 -Channel Release
       - name: Save diagnostics
-        if: always() && steps.preflight.outputs.skip != 'true'
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-${{ github.run_id }}
@@ -65,12 +68,11 @@ jobs:
             build/*.map
             build/open-font-preview.png
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.preflight.outputs.skip != 'true'
         with:
           name: linux-augustus-sniper
           path: dist
       - name: Prepare formal release draft for game validation
-        if: steps.preflight.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: pwsh -NoProfile -File ./tools/publish-release.ps1 -Channel Release -Draft
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: pwsh -NoProfile -File ./tools/publish-release.ps1 -Channel Release -ReleaseTag "$RELEASE_TAG" -Draft
