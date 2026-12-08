@@ -3,7 +3,13 @@
 #include "linux/paragraph_fit.hpp"
 #include "formatted_text_cache.hpp"
 #include "unicode_text.hpp"
+#include "legacy_text.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <string_view>
 #include <atomic>
 #include <cstring>
 #include <cmath>
@@ -41,6 +47,12 @@ struct Text {
     std::shared_ptr<const FormattedText> boundaries;
     bool unicode=false,formatted,planned=false;
     explicit Text(const String* source,bool formatted,bool own=false):value(source->view()),formatted(formatted) {
+        if(!formatted||has_non_format_legacy_bytes(value)) {
+            const auto converted=normalize_legacy_text(value,LegacyHint::consumer_guard);
+            if(converted.error==LegacyError::none&&converted.modified) {
+                normalized=converted.text;value=normalized;eu4unicode::record_legacy_consumer_fallback();
+            }
+        }
         if(formatted&&value.find('\xc2')!=std::string_view::npos) {
             normalized.reserve(value.size());
             for(std::size_t offset=0;offset<value.size();) {

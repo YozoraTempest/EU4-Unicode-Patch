@@ -52,6 +52,56 @@ int no_token(NativeScriptLexer*) {return 0;}
 }
 int main() {
     const auto wrapped=LegacyPayload::cp1252_in_utf8,raw=LegacyPayload::raw_bytes;
+    for(const auto& text:{std::string(u8"München"),std::string(u8"Cádiz"),std::string(u8"Åbo"),
+                         std::string(u8"Łódź"),std::string(u8"§Y彩色§!"),std::string(u8"£adm£"),
+                         std::string("@FRA"),std::string("$VAR$")}) {
+        const auto normalized=normalize_legacy_text(text,LegacyHint::consumer_guard);
+        check(normalized.error==LegacyError::none&&!normalized.modified&&normalized.text==text,
+              "modern UTF-8 and native formatting literals pass through unchanged");
+        const auto again=normalize_legacy_text(normalized.text,LegacyHint::consumer_guard);
+        check(again.error==LegacyError::none&&!again.modified&&again.text==text,
+              "normalization is strictly idempotent");
+    }
+    const auto cp1252_name=std::string("\x8aibenik / C\xf4te d\x92Ivoire");
+    const auto cp1252_normalized=normalize_legacy_text(cp1252_name,LegacyHint::consumer_guard);
+    check(cp1252_normalized.error==LegacyError::none&&cp1252_normalized.modified&&
+          cp1252_normalized.text==u8"Šibenik / Côte d’Ivoire"&&valid_utf8(cp1252_normalized.text),
+          "raw CP1252 bytes normalize to standard UTF-8");
+    const auto guard=normalize_legacy_text(bytes({0x10,0xc3,0x80,0x10,0x2d,0x4e}),LegacyHint::script_auto);
+    check(guard.error==LegacyError::none&&guard.text==u8"胃中",
+          "ambiguous raw bytes do not get mistaken for CP1252-in-UTF-8");
+    int outer_lexer=0,inner_lexer=0;
+    reset_lexer_hint(&outer_lexer,true);
+    reset_lexer_hint(&inner_lexer,false);
+    check(lexer_hint(&outer_lexer)==LegacyHint::script_utf8_bom&&!lexer_seen_raw_bytes(&outer_lexer),
+          "outer lexer starts with isolated BOM hint");
+    check(lexer_hint(&inner_lexer)==LegacyHint::script_auto&&!lexer_seen_raw_bytes(&inner_lexer),
+          "inner lexer starts with isolated auto hint");
+    note_lexer_raw_bytes(&inner_lexer);
+    check(!lexer_seen_raw_bytes(&outer_lexer)&&lexer_seen_raw_bytes(&inner_lexer),
+          "nested lexer raw-byte state stays isolated");
+    char outer_token[] = {char(0x10),char(0xc2),char(0xac),char(0x4e),0};
+    const auto outer_result=import_legacy_script_buffer(outer_token,sizeof(outer_token),2,
+        lexer_hint(&outer_lexer),&outer_lexer);
+    check(outer_result.error==LegacyError::none&&std::string(outer_token)==u8"京",
+          "outer BOM lexer decodes UTF-8 wrapped token");
+    char inner_token[] = {char(0x10),char(0xc3),char(0x80),char(0x10),char(0x2d),char(0x4e),0};
+    const auto inner_result=import_legacy_script_buffer(inner_token,sizeof(inner_token),2,
+        lexer_hint(&inner_lexer),&inner_lexer);
+    check(inner_result.error==LegacyError::none&&std::string(inner_token)==u8"胃中",
+          "inner raw lexer decodes raw-byte collision token");
+    reset_lexer_hint(&inner_lexer,false);
+    check(!lexer_seen_raw_bytes(&inner_lexer)&&!lexer_seen_raw_bytes(&outer_lexer),
+          "resetting inner lexer does not contaminate outer state");
+    const auto bom_wrapped=normalize_legacy_text(u8"\x10¿Y",LegacyHint::script_utf8_bom);
+    check(bom_wrapped.error==LegacyError::none&&bom_wrapped.text==u8"妿",
+          "BOM scripts decode CP1252-in-UTF-8 escapes");
+    std::array<char,512> overflow{};
+    std::fill(overflow.begin(),overflow.end()-1,static_cast<char>(0xf6));
+    const auto overflow_result=import_legacy_script_buffer(overflow.data(),overflow.size(),2);
+    check(overflow_result.error==LegacyError::none&&overflow_result.cp1252_overflow&&
+          static_cast<unsigned char>(overflow[0])==0xf6,
+          "pure CP1252 expansion overflow stays available to consumer fallback");
     for(const auto& text:{std::string(),std::string(u8"中文𠀀 العربية हिन्दी é §Y彩色§! @FRA £adm£ $COUNTRY$ \\n"),
                          std::string(u8"\ufeff中文\ue101\ue9ff")}) {
         decoded(text,wrapped,text,0);decoded(text,raw,text,0);

@@ -385,7 +385,7 @@ void configure_font_atlases(const std::filesystem::path& fixture,const std::file
     prefer_system=prefer_system_fonts;font_files_checked=false;text_fonts.reset();paragraph_fonts.reset();
     dxvk_compatibility=detect_dxvk();
     configure_font_draw(log,dxvk_compatibility);
-    configure_paragraph_log(log);
+    configure_paragraph_fallback(log);
     if(logger&&prefer_system) logger("Font source: system fonts first; optional font files supplement missing glyphs.");
     if(logger) logger(dxvk_compatibility?"D3D9 backend: DXVK compatibility mode enabled.":"D3D9 backend: native compatibility mode enabled.");
 }

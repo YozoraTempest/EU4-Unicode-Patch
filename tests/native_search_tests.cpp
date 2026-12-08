@@ -34,6 +34,10 @@ int main() {
     const std::string french=u8"法兰西",typo="falanix";
     for(const auto caller:{0xefc394,0x1141feb,0x11420e2})
         check(find_display_name(caller,french.data(),french.size(),0,typo.data(),typo.size(),native_find)==0,"tolerant pinyin reaches each scoped native list");
+    const std::string legacy_name("\x8aibenik"),legacy_query("\x8aib");
+    check(find_display_name(0xefc394,legacy_name.data(),legacy_name.size(),0,
+        legacy_query.data(),legacy_query.size(),native_find)==0,
+        "consumer search normalizes raw CP1252 names without throwing");
     const auto native_name=view(name),native_query=view(query);
     for(const auto caller:{0x1142192,0x11421b2})
         check(province_search_distance(caller,&native_name,&native_query,native_distance)==1,"both province ranking callers accept pinyin");

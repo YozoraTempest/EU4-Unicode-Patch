@@ -1,5 +1,6 @@
 #pragma once
 #include "linux/native.hpp"
+#include <cstdint>
 #include <cstddef>
 namespace eu4unicode::linux_native {
 // Verified CTextLexer and CBinLexer layout; CFile and CString ownership stays in the engine.
