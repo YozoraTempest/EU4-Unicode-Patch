@@ -44,7 +44,7 @@ cd EU4UnicodePatch
 
 主包只有加载器、补丁 DLL、安装说明和合并许可证，直接覆盖进游戏目录。可选字体另包提供。自动检查记录、DLL 指纹与构建信息保存在 `build/`，不进入主包。
 
-`main` 为正式分支，`develop` 为开发分支。仅修改 Markdown 或 `docs/` 时不运行 CI，也不触发正式发布。Actions 中手动运行 **Nightly**，默认构建 `develop`，也可填写该分支上的提交 SHA。
+`main` 是唯一主干。向 `main` 提交 PR 或推送到 `main` 时运行 Windows 和 Linux CI。Actions 中手动运行 **Nightly**，默认构建 `main` 的最新提交，也可填写 `main` 历史中的提交 SHA。
 
 工作流的 `run` 步骤使用 `sh`，Windows 构建和打包调用现有 PowerShell 7 脚本。
 
@@ -53,7 +53,7 @@ cd EU4UnicodePatch
 | Nightly | `v版本-nightly-yyyyMMdd-短SHA` | `EU4UnicodePatch-1.37.5-nightly-yyyyMMdd-短SHA.zip` |
 | 正式版 | `v版本` | `EU4UnicodePatch-1.37.5-v版本.zip` |
 
-Nightly 日期按北京时间计算，标记为 Pre-release。正式发布前在 `develop` 更新 `VERSION` 和 `CHANGELOG.md`；将本仓库的 `develop` PR 合并到 `main` 后，自动构建该次合并提交并上传正式版草稿。检查构建、安装包及验证范围后，将草稿公开并设为 Latest。其他来源的 PR 不触发正式版构建。
+Nightly 日期按北京时间计算，标记为 Pre-release。正式发布前，通过 PR 更新 `VERSION` 和 `CHANGELOG.md`。合并后，在 `main` 历史中要发布的提交上创建与 `VERSION` 一致的 `v版本` 标签，并推送到 `origin`（例如 `git push origin v0.1.17`）。**Release** 工作流构建标签指向的提交并上传 Windows 和 Linux 安装包到正式版草稿。检查构建、安装包及验证范围后，将草稿公开并设为 Latest。
 
 两种 Release 均附主包、可选字体包及 `SHA256SUMS.txt`。先上传到草稿，全部上传成功后公开；重跑可恢复草稿，已经公开的版本保留原标签和文件。正式版本号必须递增。
 

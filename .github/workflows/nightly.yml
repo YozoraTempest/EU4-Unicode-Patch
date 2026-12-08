@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: develop commit SHA (empty = current develop)
+        description: main commit SHA (empty = current main)
         required: false
         type: string
 
@@ -24,11 +24,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: develop
+          ref: main
           fetch-depth: 0
           submodules: recursive
           persist-credentials: false
-      - name: Select develop commit and build date
+      - name: Select main commit and build date
         id: select
         env:
           REQUESTED_COMMIT: ${{ inputs.commit }}

@@ -1,4 +1,5 @@
 #include "native_script_bom.hpp"
+#include "legacy_text.hpp"
 #include <utf8.h>
 #include <array>
 #include <cstdint>
@@ -29,17 +30,17 @@ bool consume_script_bom(void* input) {
 
 NativeScriptLexer* construct_script_file(NativeScriptLexer* lexer,EngineString* path) {
     const auto result=original_script_file(lexer,path);
-    consume_script_bom(result->input);
+    reset_lexer_hint(result,consume_script_bom(result->input));
     return result;
 }
 NativeScriptLexer* construct_script_file_mode(NativeScriptLexer* lexer,EngineString* path,int mode) {
     const auto result=original_script_file_mode(lexer,path,mode);
-    consume_script_bom(result->input);
+    reset_lexer_hint(result,consume_script_bom(result->input));
     return result;
 }
 NativeScriptLexer* construct_script_stream(NativeScriptLexer* lexer,void* input,bool own_input) {
     const auto result=original_script_stream(lexer,input,own_input);
-    consume_script_bom(result->input);
+    reset_lexer_hint(result,consume_script_bom(result->input));
     return result;
 }
 }

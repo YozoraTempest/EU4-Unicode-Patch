@@ -2,6 +2,9 @@
 #include "legacy_text.hpp"
 #include "unicode_text.hpp"
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
 #include "yaml_input.hpp"
 
 namespace eu4unicode::linux_native {
@@ -34,17 +37,15 @@ void import(const String* key,const String* value,int version,int,const Context*
     try {
         const auto text=value->view();
         const auto native=reinterpret_cast<Register>(0x236b7f8);
-        if(contains_legacy_escape(text)) {
-            const auto decoded=decode_legacy_text(text,LegacyPayload::cp1252_in_utf8);
-            if(decoded.error!=LegacyError::none) {
-                if(rejected.fetch_add(1)<10) log("Localization rejected key=%s line=%d error=%s",
-                    key->bytes,context->line,legacy_error_name(decoded.error));
-                return;
-            }
-            native(context->collection,key->bytes,decoded.text.c_str(),context->line,version,context->replace);
-        } else if(valid_utf8(text)) {
-            native(context->collection,key->bytes,value->bytes,context->line,version,context->replace);
-        } else {
+        const auto decoded=normalize_legacy_text(text,LegacyHint::localization_yml);
+        if(decoded.error!=LegacyError::none) {
+            if(rejected.fetch_add(1)<10) log("Localization rejected key=%s line=%d error=%s",
+                key->bytes,context->line,legacy_error_name(decoded.error));
+            return;
+        }
+        if(decoded.modified) native(context->collection,key->bytes,decoded.text.c_str(),context->line,version,context->replace);
+        else if(valid_utf8(text)) native(context->collection,key->bytes,value->bytes,context->line,version,context->replace);
+        else {
             if(rejected.fetch_add(1)<10) log("Localization rejected key=%s line=%d error=invalid-utf8",
                 key->bytes,context->line);
             return;

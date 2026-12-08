@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Release','Nightly')][string]$Channel,
     [string]$BuildDate='',
+    [string]$ReleaseTag='',
     [string]$BuildDirectory='build',
     [switch]$CheckOnly,
     [switch]$Draft
@@ -11,6 +12,17 @@ $PSNativeCommandUseErrorActionPreference=$false
 $info=Get-ReleaseInfo $Channel $BuildDate
 $repo='YozoraTempest/EU4-Unicode-Patch'
 
+$updates=''
+if ($Channel -eq 'Release') {
+    if ($ReleaseTag -cne $info.Tag) { throw "Release tag must be $($info.Tag) for VERSION $($info.Version)." }
+    & git -C $releaseProjectRoot merge-base --is-ancestor $info.SourceCommit origin/main
+    if ($LASTEXITCODE -ne 0) { throw 'Release source commit must be in the main branch history.' }
+    $changelog=[IO.File]::ReadAllText((Join-Path $releaseProjectRoot 'CHANGELOG.md'))
+    $section=[regex]::Match($changelog,'(?ms)^## '+[regex]::Escape($info.Version)+'\s*\r?\n(.*?)(?=^## |\z)')
+    if (!$section.Success) { throw 'Add this version to CHANGELOG.md before releasing.' }
+    $updates=$section.Groups[1].Value.Trim()+"`n`n"
+}
+
 function Get-GitHubObject([string]$Endpoint) {
     $response=& gh api "repos/$repo/$Endpoint" 2>&1
     if ($LASTEXITCODE -ne 0) {
@@ -20,6 +32,7 @@ function Get-GitHubObject([string]$Endpoint) {
     return ($response -join "`n" | ConvertFrom-Json)
 }
 $tag=Get-GitHubObject "git/ref/tags/$($info.Tag)"
+if ($Channel -eq 'Release' -and !$tag) { throw "Push the $($info.Tag) tag before releasing." }
 if ($tag) {
     $object=$tag.object
     while ($object.type -eq 'tag') { $object=(Get-GitHubObject "git/tags/$($object.sha)").object }
@@ -62,13 +75,6 @@ Copy-Item -LiteralPath $linuxSource -Destination $linuxArchive -Force
     "$(Get-Sha256 (Join-Path $dist $info.PlayerPackage))  $($info.PlayerPackage)`n"+
     "$(Get-Sha256 (Join-Path $dist $info.FontPackage))  $($info.FontPackage)`n"+
     "$(Get-Sha256 $linuxArchive)  $($info.LinuxPackage)`n",[Text.UTF8Encoding]::new($false))
-$updates=''
-if ($Channel -eq 'Release') {
-    $changelog=[IO.File]::ReadAllText((Join-Path $releaseProjectRoot 'CHANGELOG.md'))
-    $section=[regex]::Match($changelog,'(?ms)^## '+[regex]::Escape($info.Version)+'\s*\r?\n(.*?)(?=^## |\z)')
-    if (!$section.Success) { throw 'Add this version to CHANGELOG.md before releasing.' }
-    $updates=$section.Groups[1].Value.Trim()+"`n`n"
-}
 $channelNote=if ($Channel -eq 'Nightly') { "Nightly 测试版，构建日期：$($info.BuildDate)（北京时间）。`n`n" } else { '' }
 $notes=$channelNote+$updates+@"
 适用：EU4 1.37.5.0 Inca / Windows x64，以及使用 Steam Linux Runtime 3.0 (sniper) 的原生 Linux x86_64。
@@ -86,7 +92,7 @@ $notesFile=Join-Path $root 'release-notes.md'
 [IO.File]::WriteAllText($notesFile,$notes,[Text.UTF8Encoding]::new($false))
 if (!$release) {
     $arguments=@('release','create',$info.Tag,'--repo',$repo,'--target',$info.SourceCommit,'--draft','--title',"EU4 Unicode Patch $($info.Tag)",'--notes-file',$notesFile,'--latest=false')
-    if ($Channel -eq 'Nightly') { $arguments+='--prerelease' }
+    if ($Channel -eq 'Nightly') { $arguments+='--prerelease' } else { $arguments+='--verify-tag' }
     & gh @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create draft release.' }
 } else {
