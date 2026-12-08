@@ -5,6 +5,7 @@
 #include "engine_string.hpp"
 #include "formatted_paragraph.hpp"
 #include "formatted_text.hpp"
+#include "font_atlas_upload.hpp"
 #include <windows.h>
 #include <d3d9.h>
 #include <wrl/client.h>
@@ -321,16 +322,18 @@ void sync_page(Atlas& a,Page& page,IDirect3DTexture9* texture,bool initial) {
     if(batch_lock) checked(page.staging->LockRect(0,&pixels,nullptr,0));
     for(const auto& glyph:page.pending) {
         const auto& g=glyph.metrics;
+        if(g.x<0||g.y<0||g.width<0||g.height<0||
+           static_cast<std::int64_t>(g.x)+g.width>page.size.width||
+           static_cast<std::int64_t>(g.y)+g.height>page.size.height||
+           glyph.alpha.size()!=static_cast<std::size_t>(g.width)*static_cast<std::size_t>(g.height))
+            throw std::runtime_error("Dynamic font glyph exceeds staging page");
         RECT rect{g.x,g.y,g.x+g.width,g.y+g.height};
         D3DLOCKED_RECT local{};
         auto* target=&pixels;
         if(!batch_lock) { checked(page.staging->LockRect(0,&local,&rect,0));target=&local; }
-        for(int y=0;y<g.height;++y) for(int x=0;x<g.width;++x) {
-            const auto color=a.black?0u:0xffffffu;
-            const auto alpha=glyph.alpha[static_cast<std::size_t>(y)*g.width+x];
-            auto* row=static_cast<char*>(target->pBits)+y*target->Pitch;
-            reinterpret_cast<std::uint32_t*>(row)[batch_lock?g.x+x:x]=color|(static_cast<std::uint32_t>(alpha)<<24);
-        }
+        write_glyph_alpha_rgba(reinterpret_cast<std::byte*>(target->pBits),
+            static_cast<std::ptrdiff_t>(target->Pitch),g.x,g.y,g.width,g.height,
+            glyph.alpha.data(),glyph.alpha.size(),batch_lock,a.black);
         if(!batch_lock) checked(page.staging->UnlockRect(0));
     }
     if(batch_lock) checked(page.staging->UnlockRect(0));
