@@ -59,6 +59,9 @@ int main() {
     check(!idea("无冒号的完整说明",5),"no suffix");
     check(idea("甲: 乙丙丁戊己庚: +5%",9)=="甲: 乙...: +5%","last colon");
     check(!idea("文艺使节威望: +10%",27),"short modifier");
+    const std::string permission="允许编组新卫队军, 近卫军团的兵力加成: §G+25.0%§!";
+    check(!idea(permission,45),"wide permission label cut");
+    check(idea(permission,27)=="允许编…, 近卫军团…: §G+25.0%§!","permission consumed numeric suffix");
     const std::string pair="甲乙丙丁戊己: \xa7G+25.0%\xa7!, 海港守备新奖励: §G+25.0%§!";
     check(!idea(pair,45),"compound modifier shortened despite fitting");
     check(idea(pair,27)=="甲…: \xa7G+25.0%\xa7!, 海港…: §G+25.0%§!","compound value cut");

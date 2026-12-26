@@ -104,19 +104,19 @@ std::optional<std::string> ellipsize(std::string_view body,std::size_t budget,bo
     return std::nullopt;
 }
 
-// A compound modifier has a numeric value after *each* name. Leaving just
-// the final suffix outside the budget lets the next native fitting pass cut
-// through it. Reserve the original values, styles and separators first.
+// Compound modifiers can mix permissions and numeric effects. Reserve the
+// values, styles and separators before dividing the space between names.
 std::optional<std::string> compound_label(std::string_view source,std::size_t budget) {
     struct Field {std::string_view name,suffix;std::size_t width;};
     std::vector<Field> fields;
     std::size_t fixed=0,total=0;
     bool wide=false;
     for(std::size_t begin=0;begin<source.size();) {
-        const auto colon=source.find(':',begin);
-        if(colon==source.npos||colon==begin) return std::nullopt;
-        const auto separator=source.find(", ",colon);
-        const auto end=separator==source.npos?source.size():separator+2;
+        const auto separator=source.find(", ",begin);
+        const auto stop=separator==source.npos?source.size():separator;
+        const auto end=separator==source.npos?stop:separator+2;
+        const auto colon=std::min(source.find(':',begin),stop);
+        if(colon==begin) return std::nullopt;
         Field field{source.substr(begin,colon-begin),source.substr(colon,end-colon),0};
         bool numeric=false;
         for(auto i=begin;i<end;) {
@@ -132,7 +132,7 @@ std::optional<std::string> compound_label(std::string_view source,std::size_t bu
                 numeric|=unit.scalar>='0'&&unit.scalar<='9';
             }
         }
-        if(!numeric||!field.width) return std::nullopt;
+        if((colon<stop&&!numeric)||!field.width) return std::nullopt;
         total+=field.width;
         fields.push_back(field);
         begin=end;
@@ -159,7 +159,7 @@ std::optional<std::string> abbreviated_label(std::string_view source,int limit,L
     if(kind==LabelKind::name) return ellipsize(source,budget);
     const auto colon=source.rfind(':');
     if(colon==source.npos) return std::nullopt;
-    if(source.find(':')!=colon&&source.find(", ")!=source.npos)
+    if(source.find(", ")!=source.npos)
         if(auto combined=compound_label(source,budget)) return combined;
     auto label=ellipsize(source.substr(0,colon),budget);
     if(label) label->append(source.substr(colon));
