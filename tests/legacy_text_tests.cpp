@@ -186,5 +186,13 @@ int main() {
     check(read_legacy_binary_token(&lexer)==0,"binary native EOF contract");
     const auto counts=legacy_import_counts();
     check(counts.localization==1&&counts.script==3&&counts.binary==3&&counts.rejected==7,"import summary counts");
+    check(!has_non_format_legacy_bytes("\xa7Y港口\xa7!")&&has_non_format_legacy_bytes("\x93港口\x94"),
+          "only real Windows-1252 text needs conversion");
+    const std::string western="M\xfcnchen";
+    v=borrowed(western);
+    register_localization_value(&k,&v,5,&context,LocalizationEncoding::utf8);
+    check(registrations==2&&legacy_import_counts().rejected==counts.rejected+1,"strict host accepted Windows-1252");
+    import_legacy_localization(&k,&v,5,0,&context);
+    check(registrations==3&&registered_value==u8"München","standalone lost mixed input");
     std::cout<<"PASS: legacy decoding and import boundaries\n";
 }

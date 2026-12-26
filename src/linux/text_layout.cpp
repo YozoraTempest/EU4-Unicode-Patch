@@ -2,6 +2,7 @@
 #include "linux/paragraph.hpp"
 #include "linux/paragraph_fit.hpp"
 #include "formatted_text_cache.hpp"
+#include "native_label_fit.hpp"
 #include "unicode_text.hpp"
 #include "legacy_text.hpp"
 #include <algorithm>
@@ -45,26 +46,15 @@ struct Text {
     std::string_view value;
     String native{};
     std::shared_ptr<const FormattedText> boundaries;
-    bool unicode=false,formatted,planned=false;
-    explicit Text(const String* source,bool formatted,bool own=false):value(source->view()),formatted(formatted) {
+    bool unicode=false,planned=false;
+    explicit Text(const String* source,bool formatted,bool own=false):value(source->view()) {
         if(!formatted||has_non_format_legacy_bytes(value)) {
             const auto converted=normalize_legacy_text(value,LegacyHint::consumer_guard);
             if(converted.error==LegacyError::none&&converted.modified) {
                 normalized=converted.text;value=normalized;eu4unicode::record_legacy_consumer_fallback();
             }
         }
-        if(formatted&&value.find('\xc2')!=std::string_view::npos) {
-            normalized.reserve(value.size());
-            for(std::size_t offset=0;offset<value.size();) {
-                const auto unit=decode(value.substr(offset));
-                if(unit.valid&&unit.bytes==2&&
-                   (unit.value==0xa3||unit.value==0xa4||unit.value==0xa7))
-                    normalized.push_back(static_cast<char>(unit.value));
-                else normalized.append(value.substr(offset,unit.bytes));
-                offset+=unit.bytes;
-            }
-            value=normalized;
-        }
+        if(formatted) value=native_marker_text(value,normalized);
         if(own&&normalized.empty()&&!value.empty()) {normalized=value;value=normalized;}
         for(std::size_t offset=0;offset<value.size();) {
             const auto unit=decode(value.substr(offset));
@@ -76,7 +66,7 @@ struct Text {
             std::make_shared<const FormattedText>(value,false);
     }
     bool after(std::size_t last_byte) const {
-        return boundaries&&native_wrap_after(*boundaries,value,last_byte,formatted);
+        return boundaries&&boundaries->wrap_after(last_byte);
     }
     bool wide(std::size_t last_byte) const noexcept {
         if(!unicode||last_byte>=value.size()) return false;
@@ -171,6 +161,17 @@ void required(void* font,const String* source,String* output,int width,int heigh
 }
 void real(void* font,const String* source,String* output,int width,int height,
           Vector* padding,bool truncate,bool break_lines,bool formatted,int* output_height,bool* clipped) {
+    std::optional<std::string> label;
+    String borrowed{};
+    if(const auto available=pending_unit_label.take_width(source->view(),width,padding?padding->x:-1,break_lines)) {
+        try {
+            const auto measure=reinterpret_cast<int(*)(void*,const char*,int,bool)>(member<void**>(font,0)[0x68/8]);
+            label=fit_label_pixels(source->view(),*available,formatted,[&](std::string_view part) {
+                return measure(font,part.data(),static_cast<int>(part.size()),formatted);
+            });
+            if(label) {borrowed=borrowed_string(*label);source=&borrowed;}
+        } catch(const std::exception& error) {report_paragraph_failure("unit label",error.what());}
+    }
     ParagraphScope paragraph(font,nullptr);
     try {
         if(auto fitted=fit_paragraph(font,source->view(),width,height,
@@ -178,7 +179,7 @@ void real(void* font,const String* source,String* output,int width,int height,
             reinterpret_cast<void(*)(void*,std::size_t,std::size_t,const char*,std::size_t)>(0x25a3f30)(
                 output,0,output->size,fitted->text.data(),fitted->text.size());
             if(output_height) *output_height=fitted->height;
-            if(clipped&&fitted->ellipsis) *clipped=true;
+            if(clipped&&(label||fitted->ellipsis)) *clipped=true;
             if(fitted_paragraphs.fetch_add(1)<4) log("Linux paragraph fit renderer=real width=%d limit=%d output-height=%d lines=%zu clipped=%d truncate=%d break-lines=%d formatted=%d bytes=%zu",
                 width,height,fitted->height,fitted->lines,fitted->clipped,truncate,break_lines,formatted,fitted->text.size());
             return;
@@ -188,6 +189,7 @@ void real(void* font,const String* source,String* output,int width,int height,
     Scope scope(text,fit_scope);
     real_hook->call<void>(font,&text.native,output,width,height,padding,
                          truncate,break_lines,formatted,output_height,clipped);
+    if(clipped&&label) *clipped=true;
 }
 int width(void* font,const char* source,int length,bool formatted) {
     if(!source) return width_hook->call<int>(font,source,length,formatted);

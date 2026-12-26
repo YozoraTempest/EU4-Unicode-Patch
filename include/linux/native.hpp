@@ -47,6 +47,7 @@ void report_localized_format_counts() noexcept;
 void report_script_counts() noexcept;
 void prepare_bitmap_fonts(Hooks&);
 void prepare_text_layout(Hooks&);
+void prepare_text_operations(Hooks&);
 void report_layout_counts() noexcept;
 void prepare_map_names(Hooks&);
 void report_map_counts() noexcept;

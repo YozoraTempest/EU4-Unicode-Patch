@@ -1,5 +1,6 @@
 #pragma once
 #include "engine_string.hpp"
+#include "yaml_input.hpp"
 #include "native_script_bom.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +28,8 @@ struct LegacyImportCounts {
 };
 LegacyImportCounts legacy_import_counts() noexcept;
 void record_legacy_consumer_fallback() noexcept;
+void register_localization_value(const EngineString* key,const EngineString* value,int version,
+                                 const NativeLocalizationContext* context,LocalizationEncoding encoding) noexcept;
 void import_legacy_localization(const EngineString* key,const EngineString* value,
                                int version,int unused,const NativeLocalizationContext* context) noexcept;
 // Decode only completed text tokens. The native lexer retains ownership of

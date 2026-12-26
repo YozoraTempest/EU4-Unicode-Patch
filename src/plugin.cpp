@@ -7,6 +7,7 @@
 #include "formatted_text.hpp"
 #include "formatted_text_cache.hpp"
 #include "native_color_strip.hpp"
+#include "native_text_operations.hpp"
 #include "unicode_editor.hpp"
 #include "native_editor_text.hpp"
 #include "native_editor_presentation.hpp"
@@ -53,7 +54,6 @@ std::atomic<bool> patch_enabled{false};
 thread_local std::uint32_t last_slot=0;
 thread_local std::uint32_t button_extra=0;
 thread_local std::uint32_t button_slot=0;
-thread_local std::uint32_t last_scalar_bytes=1;
 thread_local std::shared_ptr<const eu4unicode::FormattedText> active_line_breaks,button_line_breaks;
 thread_local std::shared_ptr<const eu4unicode::FormattedText> popup_line_breaks,fit_line_breaks;
 thread_local eu4unicode::FormattedTextCache formatted_cache;
@@ -216,6 +216,9 @@ void focus_editor_ime_rect(void* outer) {
         eu4unicode::focus_native_editor(outer);
 }
 void blur_editor_ime_rect(void* outer) {
+    // Refresh before native focus observers can detach the sprite.
+    if(static_cast<const std::byte*>(outer)[0xc4]==std::byte{}&&eu4unicode::focused_native_editor()==outer)
+        eu4unicode::draw_editor_label(outer,true);
     original_editor_blur(outer);
     eu4unicode::blur_native_editor(outer);
     if(editor_ime_rect_state.owner==outer) editor_ime_rect_state={};
@@ -350,8 +353,13 @@ std::shared_ptr<const eu4unicode::ShapedParagraph> editor_paragraph(void* widget
 EditorAction original_editor_text=nullptr;
 using EditorLines=void(*)(void*,int);
 EditorLines original_editor_lines=nullptr;
-void draw_editor_text(void* outer) { eu4unicode::EditorPresentation presentation(outer);original_editor_text(outer); }
+void draw_editor_text(void* outer) {
+    if(eu4unicode::draw_editor_label(outer)) return;
+    eu4unicode::EditorPresentation presentation(outer);
+    original_editor_text(outer);
+}
 void draw_editor_lines(void* outer,int index) {
+    if(eu4unicode::draw_editor_label(outer)) return;
     eu4unicode::EditorPresentation presentation(outer);
     original_editor_lines(outer,index);
 }
@@ -571,6 +579,23 @@ void editor_arrow(void* widget,bool right) {
             reinterpret_cast<void(*)(void*)>((*static_cast<void***>(widget))[0x208/8])(widget);
     } catch(...) { log("Unicode editor movement failed; native action retained.");original(widget); }
 }
+EditorAction original_home=nullptr,original_end=nullptr;
+void editor_edge(void* widget,bool end) {
+    auto outer=static_cast<std::byte*>(eu4unicode::focused_native_editor());
+    if(outer&&outer+0xc8==widget&&!eu4unicode::native_ime_owns_edit_keys()) {
+        const auto editor=eu4unicode::editor_label_info(widget,outer);
+        auto field=static_cast<std::byte*>(widget);
+        const auto& source=*reinterpret_cast<const EngineString*>(field+0x30);
+        const auto last=end?reinterpret_cast<int(*)(void*)>(image+0x1539f90)(widget):0;
+        if(const auto row=editor.edge_row({source.data(),source.size},end,last)) {
+            clear_editor_affinity();
+            *reinterpret_cast<std::uint16_t*>(field+0x56)=static_cast<std::uint16_t>(*row);
+        }
+    }
+    (end?original_end:original_home)(widget);
+}
+void editor_home(void* widget) {editor_edge(widget,false);}
+void editor_end(void* widget) {editor_edge(widget,true);}
 void editor_left(void* widget) { editor_arrow(widget,false); }
 void editor_right(void* widget) { editor_arrow(widget,true); }
 void editor_selection(void* widget) {
@@ -794,10 +819,11 @@ bool consume_editor_commit(void* callback,const char* character) {
         return original_editor_character(callback,filtered.c_str());
     } catch(...) { log("Unicode queued commit failed; insertion excluded."); return false; }
 }
-extern "C" void trim_editor_grapheme(void* widget) {
+extern "C" bool trim_editor_grapheme(void* widget) {
     auto base=static_cast<std::byte*>(widget);
     auto text=reinterpret_cast<EngineString*>(base+0x30);
     const auto value=std::string_view(text->data(),static_cast<std::size_t>(text->size));
+    if(eu4unicode::editor_label_info(widget).keep_overflow(value)) return true;
     if(eu4unicode::valid_utf8(value)&&!value.empty()) {
         using Position=std::uint32_t(*)(void*,std::uint32_t,std::uint32_t);
         const auto position=reinterpret_cast<Position>(image+0x153aa90)(widget,
@@ -818,7 +844,7 @@ extern "C" void trim_editor_grapheme(void* widget) {
                 const auto rows=reinterpret_cast<GetRows>(vtable[0x1a0/8])(widget);
                 *reinterpret_cast<std::uint16_t*>(base+0x60)=
                     static_cast<std::uint16_t>((rows->end-rows->begin)/40);
-                return;
+                return false;
             } catch(...) { log("Unicode editor fitting failed."); }
         }
     }
@@ -826,6 +852,7 @@ extern "C" void trim_editor_grapheme(void* widget) {
     using Backspace=void(*)(void*);
     const auto vtable=*static_cast<void***>(widget);
     reinterpret_cast<Backspace>(vtable[0x138/8])(widget);
+    return false;
 }
 void legacy_import_error(std::string_view source,int line,std::string_view key,
                          std::size_t offset,const char* error) {
@@ -938,7 +965,7 @@ std::uintptr_t g_map_fit_icon_end_return,g_map_adjust_gap_end_return,g_map_adjus
 std::uintptr_t g_country_shape_return,g_province_shape_return,g_country_gap_return,g_country_gap_skip;
 std::uintptr_t g_input_return;
 std::uintptr_t g_speed_increase_return,g_speed_other_return;
-std::uintptr_t g_editor_fit_return;
+std::uintptr_t g_editor_fit_return,g_editor_fit_notify;
 std::uintptr_t g_text_limit_return;
 std::uintptr_t g_font_allocate,g_font_duplicate,g_font_store_return,g_font_initialize,g_font_skip,g_engine_new;
 std::uintptr_t g_path_pair_return;
@@ -1060,26 +1087,28 @@ std::uint64_t format_layout_range(const char* source,std::size_t length) noexcep
         return UINT64_MAX;
     // These fixed-size ASCII tokens are specific to this native width routine.
     if((scalar.value=='@'&&length<4)||(scalar.value=='{'&&length<3)) return UINT64_MAX;
-    return scalar.value|((scalar.value==0xa7||scalar.value==0xa3||scalar.value==0xa4)?
+    return scalar.value|(eu4unicode::native_marker(scalar.value)?
         static_cast<std::uint64_t>(scalar.bytes-1)<<32:0);
 }
 std::uint64_t decode_z(const char* text) noexcept {
     std::size_t length=0;
     while(length<4 && text[length]) ++length;
-    const auto scalar=eu4unicode::decode({text,length});
+    const auto scalar=eu4unicode::decode_mixed({text,length});
     // Engine-owned compiled literals still include Windows-1252 bytes. This
     // adapter is confined to glyph lookup; localization input remains strict.
-    const auto slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):eu4unicode::cp1252_scalar(static_cast<unsigned char>(*text));
+    const auto slot=eu4unicode::bitmap_slot(scalar.value);
     const auto consumed=scalar.bytes?scalar.bytes:1;
     return slot | (static_cast<std::uint64_t>(consumed-1)<<32);
 }
 std::uint64_t copy_scalar(const char* source,std::size_t remaining,char* destination,std::size_t available) noexcept {
-    auto scalar=eu4unicode::decode({source,remaining});
+    const auto scalar=eu4unicode::decode_mixed({source,remaining});
     const auto consumed=scalar.bytes?scalar.bytes:1;
-    last_scalar_bytes=static_cast<std::uint32_t>(consumed);
-    last_slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):eu4unicode::cp1252_scalar(static_cast<unsigned char>(*source));
+    last_slot=eu4unicode::bitmap_slot(scalar.value);
     if(consumed<=available) std::memcpy(destination,source,consumed);
-    return last_slot | (static_cast<std::uint64_t>(consumed-1)<<32);
+    // main_measure_hook reads last_slot. The copy hook only needs to know
+    // whether the engine may inspect the final byte for formatting.
+    return static_cast<std::uint64_t>(eu4unicode::inspect_format_byte(last_slot,consumed)) |
+        (static_cast<std::uint64_t>(consumed-1)<<32);
 }
 void prepare_wrap_context(const char* source,std::size_t length) noexcept {
     active_line_breaks.reset();
@@ -1088,22 +1117,16 @@ void prepare_wrap_context(const char* source,std::size_t length) noexcept {
         active_line_breaks=formatted_boundaries(value);
     } catch(...) { log("Unicode line boundary preparation failed."); }
 }
-bool unicode_wrap_before(std::uint32_t last_byte) noexcept {
-    if(!active_line_breaks || last_byte+1<last_scalar_bytes) return false;
-    const auto offset=last_byte+1-last_scalar_bytes;
-    return active_line_breaks->line_before(offset);
+bool unicode_wrap_after(std::uint32_t last_byte) noexcept {
+    return active_line_breaks&&active_line_breaks->wrap_after(last_byte);
 }
 void prepare_fit_wrap(const EngineString* source) noexcept {
     fit_line_breaks.reset();
     try { fit_line_breaks=formatted_boundaries({source->data(),static_cast<std::size_t>(source->size)}); }
     catch(...) { log("Unicode size measurement boundary preparation failed."); }
 }
-bool fit_wrap_before(const EngineString* source,std::uint32_t last_byte) noexcept {
-    if(!fit_line_breaks) return false;
-    const auto value=std::string_view(source->data(),static_cast<std::size_t>(source->size));
-    // Match the drawing routine: the current glyph has already contributed
-    // its advance, and a wrap moves that glyph onto the following line.
-    return eu4unicode::native_wrap_before(*fit_line_breaks,value,last_byte);
+bool fit_wrap_after(std::uint32_t last_byte) noexcept {
+    return fit_line_breaks&&fit_line_breaks->wrap_after(last_byte);
 }
 void prepare_button_wrap(const EngineString* source) noexcept {
     button_line_breaks.reset();
@@ -1111,7 +1134,7 @@ void prepare_button_wrap(const EngineString* source) noexcept {
     catch(...) { log("Unicode button line boundary preparation failed."); }
 }
 bool button_wrap_after(std::uint32_t offset) noexcept {
-    return button_line_breaks&&button_line_breaks->line_before(static_cast<std::size_t>(offset)+button_extra+1);
+    return button_line_breaks&&button_line_breaks->wrap_after(static_cast<std::size_t>(offset)+button_extra);
 }
 std::uint64_t previous_button_slot() noexcept { return button_slot; }
 std::uint64_t previous_slot() noexcept { return last_slot; }
@@ -1130,7 +1153,7 @@ std::uint64_t format_scalar(const char* source) noexcept {
     const auto slot=static_cast<std::uint32_t>(packed);
     // Only the engine's actual format introducers advance before its parser.
     // Ordinary Unicode characters proceed to the UTF-8 glyph iterator.
-    return (slot==0xa7 || slot==0xa3 || slot==0xa4) ? packed : slot;
+    return eu4unicode::native_marker(slot) ? packed : slot;
 }
 void reset_button_extra() noexcept { button_extra=0; }
 bool append_icon_tail(EngineString* target,const char* source) {
@@ -1155,7 +1178,7 @@ void prepare_popup_wrap(const EngineString* source) noexcept {
     try { popup_line_breaks=formatted_boundaries({source->data(),static_cast<std::size_t>(source->size)}); }
     catch(...) { log("Unicode popup line boundary preparation failed."); }
 }
-bool popup_wrap_after(std::uint32_t last_byte) noexcept { return popup_line_breaks&&popup_line_breaks->line_before(static_cast<std::size_t>(last_byte)+1); }
+bool popup_wrap_after(std::uint32_t last_byte) noexcept { return popup_line_breaks&&popup_line_breaks->wrap_after(last_byte); }
 std::uint64_t map_scalar_size(const EngineString* source,std::size_t offset) noexcept {
     if(offset>=source->size) return 1;
     const auto scalar=eu4unicode::decode({source->data()+offset,static_cast<std::size_t>(source->size)-offset});
@@ -1369,6 +1392,7 @@ bool initialize(HMODULE module) {
     g_speed_increase_return=address(0x816de0);
     g_speed_other_return=address(0x816e12);
     g_editor_fit_return=address(0x1536e5d);
+    g_editor_fit_notify=address(0x1536e5f);
     g_text_limit_return=address(0x15989e4);
     g_font_allocate=address(0x1595cad);
     g_font_duplicate=address(0x1595d07);
@@ -1519,6 +1543,7 @@ bool initialize(HMODULE module) {
             log("Hook creation failed; no hooks enabled."); return false;
         }
     }
+    if(!eu4unicode::prepare_text_operations(image)) { log("Text operation hook creation failed.");return false; }
     if(MH_CreateHook(image+0x1705180,reinterpret_cast<void*>(transliterate_save_path),
         reinterpret_cast<void**>(&original_transliterate))!=MH_OK) {
         log("Save path hook creation failed; no hooks enabled."); return false;
@@ -1630,6 +1655,10 @@ bool initialize(HMODULE module) {
            MH_CreateHook(image+0x1536e51,reinterpret_cast<void*>(editor_fit_hook),nullptr)!=MH_OK ||
            MH_CreateHook(image+0x15366c0,reinterpret_cast<void*>(editor_key),
              reinterpret_cast<void**>(&original_editor_key))!=MH_OK ||
+           MH_CreateHook(image+0x15386b0,reinterpret_cast<void*>(editor_home),
+             reinterpret_cast<void**>(&original_home))!=MH_OK ||
+           MH_CreateHook(image+0x1538740,reinterpret_cast<void*>(editor_end),
+             reinterpret_cast<void**>(&original_end))!=MH_OK ||
            MH_CreateHook(image+0x15384d0,reinterpret_cast<void*>(editor_left),
              reinterpret_cast<void**>(&original_editor_left))!=MH_OK ||
            MH_CreateHook(image+0x15385a0,reinterpret_cast<void*>(editor_right),

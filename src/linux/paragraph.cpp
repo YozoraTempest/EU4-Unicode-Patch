@@ -1,5 +1,6 @@
 #include "linux/paragraph.hpp"
 #include "unicode_text.hpp"
+#include "formatted_text.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -64,17 +65,7 @@ const String* ParagraphScope::prepare(const String* source,float pixels,bool wra
             viewport?&*viewport:nullptr);
         if(!geometry_) return source;
         text_=geometry_->text;
-        if(formatted) {
-            normalized_.reserve(text_.size());
-            for(std::size_t offset=0;offset<text_.size();) {
-                const auto unit=decode(text_.substr(offset));
-                if(unit.valid&&unit.bytes==2&&(unit.value==0xa3||unit.value==0xa4||unit.value==0xa7))
-                    normalized_.push_back(static_cast<char>(unit.value));
-                else normalized_.append(text_.substr(offset,unit.bytes));
-                offset+=unit.bytes;
-            }
-            text_=normalized_;
-        }
+        if(formatted) text_=native_marker_text(text_,normalized_);
         native_=borrowed_string(text_);
         const unsigned bit=renderer[0]=='s'?1u:renderer[0]=='t'?2u:4u;
         if(!(reported_renderers.fetch_or(bit)&bit))

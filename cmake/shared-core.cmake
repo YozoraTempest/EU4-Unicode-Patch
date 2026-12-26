@@ -7,27 +7,28 @@ set(EU4_UNICODE_CORE_TARGETS
     unicode_text unicode_services formatted_text unicode_editor unicode_search
     glyph_registry font_draw_batches font_assets name_policy)
 
-add_library(unicode_text STATIC src/unicode_text.cpp src/native_text_event.cpp src/yaml_input.cpp src/legacy_text.cpp)
-target_include_directories(unicode_text PUBLIC include PRIVATE vendor/utfcpp/source)
-add_library(unicode_services STATIC src/unicode_services.cpp)
-target_link_libraries(unicode_services PUBLIC unicode_text ${EU4_UNICODE_ICU_LIBRARIES})
-add_library(formatted_text STATIC src/formatted_text.cpp src/formatted_text_cache.cpp)
-target_link_libraries(formatted_text PUBLIC unicode_services)
-add_library(unicode_editor STATIC src/unicode_editor.cpp src/editor_document.cpp)
-target_link_libraries(unicode_editor PUBLIC unicode_services)
-
-set(PINYIN_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/phrase-pinyin-data")
-add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/pinyin_data.inc"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-pinyin-data.py"
-        "${PINYIN_SOURCE}" "${CMAKE_CURRENT_BINARY_DIR}/generated/pinyin_data.inc"
-    DEPENDS tools/generate-pinyin-data.py "${PINYIN_SOURCE}/pinyin.txt"
-        "${PINYIN_SOURCE}/LICENSE" "${PINYIN_SOURCE}/source.json"
-    VERBATIM)
-add_library(unicode_search STATIC
-    src/unicode_search.cpp src/unicode_search_fuzzy.cpp src/unicode_pinyin.cpp src/search_resources.cpp
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/pinyin_data.inc")
-target_include_directories(unicode_search PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" vendor/utfcpp/source)
-target_link_libraries(unicode_search PUBLIC unicode_services)
+# The host keeps its ABI and filesystem adapters. Only this directory's
+# targets see the private headers; external consumers use <eu4text/...>.
+set(EU4TEXT_ENABLE_SEARCH ON)
+set(EU4TEXT_BUILD_TESTS OFF)
+add_subdirectory(core)
+add_library(unicode_text STATIC src/native_text_event.cpp src/yaml_input.cpp)
+target_include_directories(unicode_text PUBLIC include)
+target_link_libraries(unicode_text PUBLIC EU4Text::Unicode EU4Text::Legacy)
+add_library(unicode_services INTERFACE)
+target_link_libraries(unicode_services INTERFACE unicode_text EU4Text::Unicode)
+add_library(formatted_text INTERFACE)
+target_link_libraries(formatted_text INTERFACE unicode_services EU4Text::Format)
+if(WIN32)
+    add_library(unicode_editor STATIC src/native_editor_text.cpp)
+    target_link_libraries(unicode_editor PUBLIC unicode_services EU4Text::Editor)
+else()
+    add_library(unicode_editor INTERFACE)
+    target_link_libraries(unicode_editor INTERFACE unicode_services EU4Text::Editor)
+endif()
+add_library(unicode_search STATIC src/search_resources.cpp)
+target_include_directories(unicode_search PRIVATE vendor/utfcpp/source)
+target_link_libraries(unicode_search PUBLIC unicode_services EU4Text::Search)
 
 add_library(glyph_registry STATIC src/glyph_registry.cpp)
 target_include_directories(glyph_registry PUBLIC include)
@@ -49,10 +50,10 @@ add_executable(search_resources_tests tests/search_resources_tests.cpp)
 target_link_libraries(search_resources_tests PRIVATE unicode_search)
 add_test(NAME search_resources COMMAND search_resources_tests)
 add_executable(native_editor_select_all_tests tests/native_editor_select_all_tests.cpp)
+target_link_libraries(native_editor_select_all_tests PRIVATE unicode_editor)
 if(NOT WIN32)
     target_sources(native_editor_select_all_tests PRIVATE src/native_editor_text.cpp)
 endif()
-target_link_libraries(native_editor_select_all_tests PRIVATE unicode_editor)
 add_test(NAME native_editor_select_all COMMAND native_editor_select_all_tests)
 
 add_executable(yaml_input_tests tests/yaml_input_tests.cpp)
@@ -67,3 +68,10 @@ else()
     target_link_libraries(native_yaml_tests PRIVATE unicode_text)
 endif()
 add_test(NAME native_yaml COMMAND native_yaml_tests)
+
+add_executable(text_operations_tests tests/text_operations_tests.cpp)
+target_link_libraries(text_operations_tests PRIVATE formatted_text)
+if(MSVC)
+    target_compile_options(text_operations_tests PRIVATE /utf-8 /EHsc)
+endif()
+add_test(NAME text_operations COMMAND text_operations_tests)

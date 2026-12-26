@@ -139,32 +139,31 @@ int main() {
         check(wrapped.line_before(3),"color directive blocked a Chinese line boundary");
         check(!wrapped.line_before(9)&&!wrapped.line_before(12),"line break separated punctuation from preceding text");
         check(wrapped.line_before(15),"Chinese line boundary after punctuation missing");
-        check(native_wrap_before(wrapped,punctuation,8),"measurement missed the boundary before a colored Chinese glyph");
-        check(!native_wrap_before(wrapped,punctuation,13),"measurement moved closing punctuation onto a new line");
+        check(wrapped.wrap_after(2)&&!wrapped.wrap_after(8)&&wrapped.wrap_after(14),
+              "word boundary did not follow the measured glyph");
         const std::string plain=u8"中文，中文";
         const FormattedText plain_boundaries(plain);
-        for(std::size_t last_byte=3;last_byte<6;++last_byte)
-            check(native_wrap_before(plain_boundaries,plain,last_byte),"measurement used a UTF-8 continuation byte as a line boundary");
-        for(std::size_t last_byte=6;last_byte<9;++last_byte)
-            check(!native_wrap_before(plain_boundaries,plain,last_byte),"measurement split closing punctuation from preceding Chinese text");
-        check(!native_wrap_before(FormattedText("word word"),"word word",5),"measurement changed the native Latin word path");
+        for(std::size_t i=3;i<6;++i)
+            check(native_scalar_start(plain,i)==3&&!plain_boundaries.wrap_after(i),"break before closing punctuation");
+        check(plain_boundaries.wrap_after(8)&&!plain_boundaries.wrap_after(7),"break within punctuation");
+        check(!FormattedText("word word").wrap_after(5),"measurement changed the native Latin word path");
         for(const std::string source:{u8"中文。\n下一段",u8"中文。\r\n下一段",
                                       u8"中文。§!\n下一段",u8"中文。§Y§!\n下一段",
                                       u8"中文。",u8"中文。§!"}) {
             const FormattedText boundaries(source);
-            check(native_wrap_after(boundaries,source,8),"pending word was not measured before a hard break/end");
-            check(!native_wrap_after(boundaries,source,source.size()),"past-end offset created a word submission");
+            check(boundaries.wrap_after(8),"pending word was not measured before a hard break/end");
+            check(!boundaries.wrap_after(source.size()),"past-end offset created a word submission");
         }
         const std::string colored_line=u8"中文。§!\n下一段";
         check(!FormattedText(colored_line).line_before(9),"test requires UAX14 to prohibit a break before the newline");
         const FormattedText literal_line(colored_line,false);
-        check(native_wrap_after(literal_line,colored_line,8,false)==literal_line.line_before(9),
+        check(literal_line.wrap_after(8)==literal_line.line_before(9),
               "unformatted color-like bytes were skipped");
-        check(!native_wrap_after(wrapped,punctuation,8),"word submission split closing punctuation");
+        check(!wrapped.wrap_after(8),"word submission split closing punctuation");
         const FormattedText cluster(u8"中e§R\u0301§!文");
-        check(!native_wrap_after(cluster,u8"中e§R\u0301§!文",3),"word submission split a combining sequence");
+        check(!cluster.wrap_after(3),"word submission split a combining sequence");
         check(!cluster.line_before(4)&&!cluster.line_before(7),"line break split a colored combining sequence");
-        check(!native_wrap_before(cluster,u8"中e§R\u0301§!文",8),"measurement split a colored combining sequence");
+        check(!cluster.wrap_after(7),"measurement split a colored combining sequence");
         check(FormattedText(u8"§中文").visible_text()==u8"§中文","non-ASCII character consumed as a color code");
         check(FormattedText("\xa3" "yes ").visible_text()==u8"\ufffc","compiled icon with whitespace delimiter was lost");
         for(const auto text:{u8"é",u8"中",u8"𠮷"}) {
@@ -178,8 +177,6 @@ int main() {
         }
         const std::string native_color="\xa7Y"+std::string(u8"中文")+"\xa7!";
         check(FormattedText(native_color).visible_text()==u8"中文","compiled native color literal lost its meaning");
-        check(layout_substring_caller(0x159ff80)&&layout_substring_caller(0x15a00a0),"list substring branch missing");
-        check(!layout_substring_caller(0x1704af0),"unrelated substring caller was included");
         std::cout<<"PASS: native formatted text, bounded layout cache, complete prefixes and scalar positions\n";
         return 0;
     } catch(const std::exception& error) {

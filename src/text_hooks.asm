@@ -8,7 +8,7 @@ EXTERN g_alternate_end:QWORD
 EXTERN copy_scalar:PROC
 EXTERN prepare_wrap_context:PROC
 EXTERN prepare_button_wrap:PROC
-EXTERN unicode_wrap_before:PROC
+EXTERN unicode_wrap_after:PROC
 EXTERN previous_slot:PROC
 EXTERN g_main_draw_return:QWORD
 EXTERN g_main_copy_return:QWORD
@@ -50,6 +50,7 @@ EXTERN dispatch_utf8:PROC
 EXTERN g_input_return:QWORD
 EXTERN trim_editor_grapheme:PROC
 EXTERN g_editor_fit_return:QWORD
+EXTERN g_editor_fit_notify:QWORD
 EXTERN bounded_text_length:PROC
 EXTERN g_text_limit_return:QWORD
 EXTERN mark_popup_font_glyph:PROC
@@ -208,6 +209,11 @@ editor_fit_hook PROC
     SAVE_CONTEXT
     mov rcx, rdi
     call trim_editor_grapheme
+    test al, al
+    jz editor_fit_retry
+    RESTORE_CONTEXT
+    jmp qword ptr [g_editor_fit_notify]
+editor_fit_retry:
     RESTORE_CONTEXT
     jmp qword ptr [g_editor_fit_return]
 editor_fit_hook ENDP
@@ -257,8 +263,8 @@ main_copy_context_ready:
     mov eax, eax
     mov [rsp+80h], rax
     RESTORE_CONTEXT
-    cmp eax, 0ffh
-    ja main_copy_plain
+    test eax, eax
+    jz main_copy_plain
     jmp qword ptr [g_main_copy_return]
 main_copy_plain:
     jmp qword ptr [g_main_measure_entry]
@@ -570,7 +576,7 @@ main_wrap_hook PROC
     jmp wrap_allow
 wrap_unicode:
     mov ecx, edi
-    call unicode_wrap_before
+    call unicode_wrap_after
     test al, al
     jz wrap_unicode_blocked
     RESTORE_CONTEXT

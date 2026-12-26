@@ -6,11 +6,12 @@
 
 顶层 `CMakeLists.txt` 根据目标系统选择平台构建入口：
 
-- `cmake/shared-core.cmake` 集中定义九个共享库、依赖和拼音数据生成。
+- [EU4Text](../core/README.md) 提供独立可链接的文本库、拼音数据生成及外部项目示例。
+- `cmake/shared-core.cmake` 将宿主的文本事件、YAML、资源与字形组件接到共用核心。
 - `cmake/windows.cmake` 配置 Windows ICU 导入、MASM、原生适配、DLL、现有工具与测试。
 - `cmake/linux-core.cmake` 配置 ICU 头文件、运行时 ICU 解析、PIC、Linux 核心测试及 ELF 游戏插件。
 
-Windows 的 `native_editor_text.cpp` 和 `native_search.cpp` 通过 `target_sources` 加入现有目标；共享构建定义不包含这两个原生适配实现。现有 CMake 目标名称及使用这些实现的 Windows 消费者保持原有链接契约。
+Windows 宿主编译 `native_editor_text.cpp` 和 `native_search.cpp`。Linux 宿主使用自己的编辑与搜索入口。在 Linux 构建中，只有跨平台契约测试编译 `native_editor_text.cpp`。
 
 ## 共用范围
 

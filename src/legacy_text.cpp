@@ -1,5 +1,6 @@
 #include "legacy_text.hpp"
 #include "unicode_text.hpp"
+#include "format_markers.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -7,11 +8,6 @@
 
 namespace eu4unicode {
 namespace {
-constexpr std::array<std::uint32_t,32> cp1252={
-    0x20ac,0x81,0x201a,0x192,0x201e,0x2026,0x2020,0x2021,
-    0x2c6,0x2030,0x160,0x2039,0x152,0x8d,0x17d,0x8f,
-    0x90,0x2018,0x2019,0x201c,0x201d,0x2022,0x2013,0x2014,
-    0x2dc,0x2122,0x161,0x203a,0x153,0x9d,0x17e,0x178};
 struct LexerHintSlot {
     const void* lexer=nullptr;
     LegacyHint hint=LegacyHint::script_auto;
@@ -42,7 +38,7 @@ void touch_lexer_hint(LexerHintSlot& slot) noexcept { slot.age=++lexer_hint_age;
 
 bool payload_byte(std::uint32_t scalar,unsigned& byte) {
     if(scalar<0x80||(scalar>=0xa0&&scalar<=0xff)) {byte=scalar;return true;}
-    for(unsigned i=0;i<cp1252.size();++i) if(cp1252[i]==scalar) {byte=0x80+i;return true;}
+    for(unsigned char i=0x80;i<0xa0;++i) if(cp1252_scalar(i)==scalar) {byte=i;return true;}
     return false;
 }
 
@@ -73,11 +69,11 @@ LegacyText decode_cp1252_mixed(std::string_view text) {
     LegacyText result;
     result.text.reserve(text.size());
     for(std::size_t i=0;i<text.size();) {
-        const auto scalar=decode(text.substr(i));
+        const auto scalar=decode_mixed(text.substr(i));
         if(scalar.valid) {
             result.text.append(text.substr(i,scalar.bytes));i+=scalar.bytes;
         } else {
-            result.text+=encode(cp1252_scalar(static_cast<unsigned char>(text[i])));
+            result.text+=encode(scalar.value);
             ++i;result.modified=true;result.cp1252=true;
         }
     }
@@ -141,18 +137,16 @@ LegacyText import_token_buffer(char* buffer,std::size_t capacity,LegacyHint hint
     return result;
 }
 }
-std::uint32_t cp1252_scalar(unsigned char byte) noexcept {
-    return byte<0x80||byte>=0xa0?byte:cp1252[byte-0x80];
-}
 bool contains_legacy_escape(std::string_view text) noexcept {
     return text.find_first_of("\x10\x11\x12\x13")!=std::string_view::npos;
 }
 bool has_non_format_legacy_bytes(std::string_view text) noexcept {
     if(contains_legacy_escape(text)) return true;
     if(valid_utf8(text)) return false;
-    for(const auto byte: text) {
-        const auto value=static_cast<unsigned char>(byte);
-        if(value>=0x80&&value!=0xa3&&value!=0xa4&&value!=0xa7) return true;
+    for(std::size_t i=0;i<text.size();) {
+        const auto unit=decode_mixed(text.substr(i));
+        if(!unit.valid&&!native_marker(unit.value)) return true;
+        i+=unit.bytes;
     }
     return false;
 }

@@ -12,6 +12,8 @@ Linux **Augustus 玩家包已包含启动器**，将包解压到游戏根目录�
 
 [正式版与可选字体包](https://github.com/YozoraTempest/EU4-Unicode-Patch/releases/latest) · [Nightly 测试版](https://github.com/YozoraTempest/EU4-Unicode-Patch/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/YozoraTempest/EU4-Unicode-Patch/issues)
 
+开发者可直接链接 [EU4Text 文本核心](core/README.md)，独立使用格式处理、字素编辑及可选的拼音搜索。
+
 ## 功能
 
 - **标准 UTF-8**：本地化和编辑文本保留标准 UTF-8，支持 UTF-8 BOM 与 ParaTranz 导出文件，便于直接编辑、维护和分享汉化。

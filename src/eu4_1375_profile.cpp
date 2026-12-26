@@ -1,8 +1,25 @@
 #include "executable_compatibility.hpp"
 
 namespace eu4unicode {
-const ImageProfile& eu4_1375_profile() {
-    static const ImageProfile profile{
+namespace {
+// Direct CALL rel32 sites. The hook sees the instruction immediately after
+// the same five bytes that the executable profile checks before activation.
+constexpr ImageSite layout_substring_calls[]{
+    {0x159f143,"e8a8591600488bf0bf0f0000004c3be00f84b1010000","layout substring caller"},
+    {0x159f22b,"e8c0581600488bd84c3be00f84a7010000","layout substring caller"},
+    {0x159f36e,"e87d571600488bd84c3be07468498b542418","layout substring caller"},
+    {0x159fa13,"e8d8501600900f10000f114424780f104810","layout substring caller"},
+    {0x159fae7,"e804501600900f10000f114424580f104810","layout substring caller"},
+    {0x159fc41,"e8aa4e1600900f10000f1145c00f104810","layout substring caller"},
+    {0x159fd43,"e8a84d160080bd40010000000f846c020000","layout substring caller"},
+    {0x159fe5b,"e8904c1600488bd84c3be87439498bcde8f057affe","layout substring caller"},
+    {0x159feb5,"e8364c1600488bd84c3be87470498b5518","layout substring caller"},
+    {0x159ff7b,"e8704b1600488bd0498bcde8a54faffe488d4d98","layout substring caller"},
+    {0x15a009b,"e8504a1600488bd0498bcde8854eaffe488d4d98","layout substring caller"},
+};
+
+ImageProfile make_profile() {
+    ImageProfile profile{
         "EU4 1.37.5 x64",
         {
             {0x1000,0x1b64d78,ImageAccess::code,"game code"},
@@ -62,8 +79,14 @@ const ImageProfile& eu4_1375_profile() {
             {0x159b687,"0fb60407498b8cc6200100004885c9","bitmap_measure_hook"},
             {0x159ef48,"f3410f10b6480800000fb604024d8b3cc64d85ff","bitmap_split_hook"},
             {0x159f1db,"ffc78bd7448b5310413bfa0f8d17020000","bitmap_advance_hook"},
+            {0x159f510,"488bc448895810488948085556574154","font label fitting"},
             {0x159f87d,"4c8b45b8f3410f10b0480800000fb604104d8b24c04d85e4","list_measure_hook"},
             {0x159fde5,"ffc38bf38b4f10440fb68d480100004533d23bd9","list_advance_hook"},
+            {0x1704940,"48895c240848896c2418488974242048","SplitLong"},
+            {0x853857,"e8e410eb0090488b55c04883fa107231","condition SplitLong call"},
+            {0x1f0240,"48896c2418565741574883ec20488b41","condition vector insertion"},
+            {0xd46e10,"488bc44889580848895010574883ec70","unit display name"},
+            {0x125f570,"48895c241844894c242048894c240855","idea modifier label"},
             {0x17046a0,"48895c240848896c24184889542410565741564883ec50","construct_colorless_text"},
             {0x1704af0,"48895c2408574883ec40488bda443b4910","layout_substring"},
             {0x159eddd,"488bcb4c8b4b184983f9107203488b0b803c0aa7","split_format_hook"},
@@ -156,6 +179,9 @@ const ImageProfile& eu4_1375_profile() {
             {0x1536e51,"488b07488bcfff9038010000","editor_fit_hook"},
             {0x1536f50,"48895c2408488974241048897c24184c89642420","native absolute caret movement"},
             {0x153aa90,"48895c240848896c2410488974241848897c2420","native editor byte position"},
+            {0x15386b0,"40534883ec20488b01488bd9ff900801","editor Home"},
+            {0x1538740,"40534883ec20488b01488bd9ff900001","editor End"},
+            {0x1539f90,"48895c240848896c2410488974241857","editor last wrapped row"},
             {0x15384d0,"40574883ec200fb74154488bf96685c0","editor_left"},
             {0x15385a0,"48895c2408574883ec40440fb74156","editor_right"},
             {0x153b170,"48895c240848896c24104889742418574883ec40","editor_selection"},
@@ -351,17 +377,6 @@ const ImageProfile& eu4_1375_profile() {
             {0x153a306,"e805aeb5fe90488d55b748837dcf10480f4355b7","scoped native caller"},
             {0x153a717,"e8f4a9b5fe90488d55c048837dd810480f4355c0","scoped native caller"},
             {0x153a99b,"e870a7b5fe90488d55c048837dd810480f4355c0","scoped native caller"},
-            {0x159f143,"e8a8591600488bf0bf0f0000004c3be00f84b1010000","scoped native caller"},
-            {0x159f22b,"e8c0581600488bd84c3be00f84a7010000","scoped native caller"},
-            {0x159f36e,"e87d571600488bd84c3be07468498b542418","scoped native caller"},
-            {0x159fa13,"e8d8501600900f10000f114424780f104810","scoped native caller"},
-            {0x159fae7,"e804501600900f10000f114424580f104810","scoped native caller"},
-            {0x159fc41,"e8aa4e1600900f10000f1145c00f104810","scoped native caller"},
-            {0x159fd43,"e8a84d160080bd40010000000f846c020000","scoped native caller"},
-            {0x159fe5b,"e8904c1600488bd84c3be87439498bcde8f057affe","scoped native caller"},
-            {0x159feb5,"e8364c1600488bd84c3be87470498b5518","scoped native caller"},
-            {0x159ff7b,"e8704b1600488bd0498bcde8a54faffe488d4d98","scoped native caller"},
-            {0x15a009b,"e8504a1600488bd0498bcde8854eaffe488d4d98","scoped native caller"},
             {0x15a05a8,"e8e38f57ff90488b5424584883fa107233","scoped native caller"},
             {0x14c7890,"48895c2410488974241848897c242048894c2408554154415541564157488dac24a0f8ffff4881ec60080000498bf04c8bea488d7c246049837818107203498b30440fb60633db4584c00f84d40000004c8d0d1987b3fe41ba4243000041bb504d00000f1f4000660f1f84000000000041bc01000000410fbec083c0bc83f8350f87850300004898410fb68401d87c4c01418b9481b87c4c014903d1ffe2e83d84c0fe9933c22bc28bd0488bcfe85ebe2300488d78ffeb420fb646012c57a8df0f84c5000000e8b584c0fe83e81f781a488d0d612c7700660f1f840000000000ffc3488d49042b0179f68bd3488bcfe81cbe2300488d78ff33db41bb504d000041ba424300004c8d0d6386b3fe488b8d900700004903f4440fb6064584c00f854cffffffc6070049895d0049895d1049c745180f00000041c6450000488d44246049c7c0ffffffff0f1f84000000000049ffc042803c000075f6488d542460498bcde819d7bcfe498bc54c8d9c2460080000498b5b38498b7340498b7b48498be3415f415e415d415c5dc30fb6460248895c242048895c243041be0f0000004c89742438c6442420002c53488d542440a8df74454533c0e854fbffff488d4c2420483bc874210f10000f114424200f1048100f114c2430488958104c897018c600004c8b742438488d4c2440e8dfdbbcfe41bc02000000eb4a41b801000000e80cfbffff488d4c2420483bc874250f10000f114424200f1048100f114c24304889581048c740180f000000c600004c8b742438488d4c2440e893dbbcfe41bc03000000488d5424204c8b7c24204983fe10490f43d748635c24304c8bc3488bcfe85bdc56004803fb4983fe100f8286feffff498d56014881fa00100000498bc772194883c2274d8b7ff8492bc74883c0f84883f81f0f8785010000498bcfe8bd192700e950feffff0fb646012c57a8df7419e8d90500008d5001488bcfe84ebc2300488d78ffe92ffeffff0fb6460248895c242048895c243041be0f0000004c89742438c6442420002c53488d542440a8df74454533c0e8c4fbffff488d4c2420483bc874210f10000f114424200f1048100f114c2430488958104c897018c600004c8b742438488d4c2440e89fdabcfe41bc02000000eb4a41b801000000e87cfbffff488d4c2420483bc874250f10000f114424200f1048100f114c24304889581048c740180f000000c600004c8b742438488d4c2440e853dabcfe41bc03000000488d5424204c8b7c24204983fe10490f43d748635c24304c8bc3488bcfe81bdb56004803fbe9bbfeffffe82e81c0feb94144000085c066410f48ca66890f4883c702e93cfdffffe8710300008bd0488bcfe837bb2300488d78ffe918fdffffe859030000b9414d000083f80c66410f4ccb66890f4883c702e90dfdffffc6072048ffc7e909fdffff4180f8200f84fffcffff44880748ffc7e9f4fcffffe8b79f5700cc6690387b4c013d7c4c015a7c4c0148794c01727c4c01907c4c012e794c019b7c4c01000107070207070707030707040707070707070507060707070707070707070700010707020707070703070704070707070707050706","native date formatter"},
             {0x1432249,"4c8d442440488d5587488d4d77e83556090090","calendar date format caller"},
@@ -382,6 +397,19 @@ const ImageProfile& eu4_1375_profile() {
             {0x2433cd0,32001,ImageAccess::write,"text copy buffer"}
         }
     };
+    for(const auto& site:layout_substring_calls) profile.sites.push_back(site);
+    return profile;
+}
+}
+
+bool layout_substring_caller(std::size_t caller) noexcept {
+    for(const auto& site:layout_substring_calls)
+        if(caller==site.rva+5) return true;
+    return false;
+}
+
+const ImageProfile& eu4_1375_profile() {
+    static const auto profile=make_profile();
     return profile;
 }
 }
