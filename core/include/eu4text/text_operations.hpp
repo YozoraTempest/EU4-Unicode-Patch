@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,4 +15,10 @@ enum class LabelKind { name, modifier };
 // The game's short labels have a display budget, not a storage capacity.
 // nullopt means keep the complete native result, including its original bytes.
 std::optional<std::string> abbreviated_label(std::string_view source,int columns,LabelKind kind);
+
+// The callback measures a complete display candidate, including the dots,
+// using the caller's actual font, formatting and scale. It must not retain it.
+using LabelMeasure=std::function<int(std::string_view)>;
+std::optional<std::string> fit_label_pixels(std::string_view text,int available,
+                                            bool formatted,const LabelMeasure& measure);
 }

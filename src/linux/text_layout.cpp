@@ -2,6 +2,7 @@
 #include "linux/paragraph.hpp"
 #include "linux/paragraph_fit.hpp"
 #include "formatted_text_cache.hpp"
+#include "native_label_fit.hpp"
 #include "unicode_text.hpp"
 #include "legacy_text.hpp"
 #include <algorithm>
@@ -160,6 +161,17 @@ void required(void* font,const String* source,String* output,int width,int heigh
 }
 void real(void* font,const String* source,String* output,int width,int height,
           Vector* padding,bool truncate,bool break_lines,bool formatted,int* output_height,bool* clipped) {
+    std::optional<std::string> label;
+    String borrowed{};
+    if(pending_unit_label.consume(source->view())&&padding&&!break_lines&&padding->x>=0&&width/2>=padding->x) {
+        try {
+            const auto measure=reinterpret_cast<int(*)(void*,const char*,int,bool)>(member<void**>(font,0)[0x68/8]);
+            label=fit_label_pixels(source->view(),width-2*padding->x,formatted,[&](std::string_view part) {
+                return measure(font,part.data(),static_cast<int>(part.size()),formatted);
+            });
+            if(label) {borrowed=borrowed_string(*label);source=&borrowed;}
+        } catch(const std::exception& error) {report_paragraph_failure("unit label",error.what());}
+    }
     ParagraphScope paragraph(font,nullptr);
     try {
         if(auto fitted=fit_paragraph(font,source->view(),width,height,

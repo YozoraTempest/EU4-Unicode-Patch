@@ -7,6 +7,7 @@
 #endif
 #include <algorithm>
 #include <stdexcept>
+#include <iterator>
 
 namespace eu4unicode {
 std::vector<std::string_view> condition_parts(std::string_view source) {
@@ -39,6 +40,29 @@ int columns(const TextUnit& unit) {
            u_hasBinaryProperty(unit.scalar,UCHAR_EMOJI_PRESENTATION)?2:1;
 }
 
+void append_resets(std::string& result,std::string_view body,std::size_t cut,std::size_t cut_colors) {
+    // Preserve exactly the resets that closed retained text. A run
+    // of colour codes may have one reset; a discarded inner span
+    // consumes its own reset. Keep each command's original encoding.
+    std::size_t nested=0;
+    for(auto j=cut;cut_colors&&j<body.size();) {
+        const auto tail=native_text_unit(body,j);
+        j=tail.end;
+        if(tail.kind!=TextUnitKind::color) continue;
+        if(body[j-1]!='!') ++nested;
+        else if(nested) --nested;
+        else {
+            result.append(body.substr(tail.begin,j-tail.begin));
+            --cut_colors;
+        }
+    }
+}
+
+std::shared_ptr<const FormattedText> label_layout(std::string_view text,bool formatted) {
+    thread_local FormattedTextCache cache;
+    return formatted?cache.get(text):std::make_shared<const FormattedText>(text,false);
+}
+
 std::optional<std::string> ellipsize(std::string_view body,std::size_t budget,bool compact=false) {
     const auto dots=compact?"…":"...";
     const auto prefix_budget=budget-(compact?1:3);
@@ -48,11 +72,10 @@ std::optional<std::string> ellipsize(std::string_view body,std::size_t budget,bo
         return std::string(body.substr(0,prefix_budget))+dots;
     }
 
-    thread_local FormattedTextCache cache;
     std::shared_ptr<const FormattedText> layout;
     // If ICU cannot prepare a boundary iterator the engine still owns a
     // complete, displayable name. Never hand an ICU exception to the caller.
-    try {layout=cache.get(body);}
+    try {layout=label_layout(body,true);}
     catch(const std::runtime_error&) {return std::nullopt;}
     const auto& boundaries=layout->prefixes();
     auto boundary=boundaries.begin();
@@ -74,21 +97,7 @@ std::optional<std::string> ellipsize(std::string_view body,std::size_t budget,bo
         if(used>budget) {
             std::string result(body.substr(0,cut));
             result.append(dots);
-            // Preserve exactly the resets that closed retained text. A run
-            // of colour codes may have one reset; a discarded inner span
-            // consumes its own reset. Keep each command's original encoding.
-            std::size_t nested=0;
-            for(auto j=cut;cut_colors&&j<body.size();) {
-                const auto tail=native_text_unit(body,j);
-                j=tail.end;
-                if(tail.kind!=TextUnitKind::color) continue;
-                if(body[j-1]!='!') ++nested;
-                else if(nested) --nested;
-                else {
-                    result.append(body.substr(tail.begin,j-tail.begin));
-                    --cut_colors;
-                }
-            }
+            append_resets(result,body,cut,cut_colors);
             return result;
         }
     }
@@ -155,5 +164,43 @@ std::optional<std::string> abbreviated_label(std::string_view source,int limit,L
     auto label=ellipsize(source.substr(0,colon),budget);
     if(label) label->append(source.substr(colon));
     return label;
+}
+
+std::optional<std::string> fit_label_pixels(std::string_view text,int available,
+                                            bool formatted,const LabelMeasure& measure) {
+    if(available<=0||text.empty()||text.find_first_of("\r\n")!=text.npos||measure(text)<=available)
+        return std::nullopt;
+    const auto layout=label_layout(text,formatted);
+    const auto& boundaries=layout->prefixes();
+    std::string candidate;
+    candidate.reserve(text.size()+3);
+    const auto render=[&](auto position) {
+        while(position!=boundaries.begin()&&*position-*std::prev(position)==1&&
+              (text[*position-1]==' '||text[*position-1]=='.')) --position;
+        const auto end=*position;
+        candidate.assign(text.substr(0,end));
+        candidate.append("...");
+        if(formatted&&text.find('\xa7')!=text.npos) {
+            std::size_t colors=0;
+            for(std::size_t i=0;i<end;) {
+                const auto unit=native_text_unit(text,i);
+                i=unit.end;
+                if(unit.kind!=TextUnitKind::color) continue;
+                if(text[i-1]!='!') ++colors;
+                else if(colors) --colors;
+            }
+            append_resets(candidate,text,end,colors);
+        }
+    };
+    auto low=boundaries.begin(),high=boundaries.end();
+    while(low<high) {
+        const auto mid=low+(high-low)/2;
+        render(mid);
+        if(measure(candidate)<=available) low=mid+1;
+        else high=mid;
+    }
+    if(low==boundaries.begin()) return std::nullopt;
+    render(std::prev(low));
+    return candidate;
 }
 }

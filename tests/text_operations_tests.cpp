@@ -64,5 +64,25 @@ int main() {
     check(idea(pair,27)=="甲…: \xa7G+25.0%\xa7!, 海港…: §G+25.0%§!","compound value cut");
     check(idea("Quality: +2, Discipline: +4",15)=="Quality: +2,...: +4","English compound");
     check(FormattedText("城£adm£港").prefix(7)==3,"hard byte boundary cut an icon");
+    // A column fit can still exceed a proportional font by one pixel.
+    const auto measure=[](std::string_view text) {
+        int pixels=0;
+        for(std::size_t i=0;i<text.size();) {
+            const auto unit=native_text_unit(text,i);
+            if(unit.kind!=TextUnitKind::color)
+                pixels+=unit.scalar=='.'?4:unit.scalar<128?7:14;
+            i=unit.end;
+        }
+        return pixels;
+    };
+    const std::string narrow="1紫金北路第一骑兵卫队";
+    check(!fit_label_pixels(narrow,147,true,measure),"exact pixel fit changed");
+    check(fit_label_pixels(narrow,146,true,measure)=="1紫金北路第一骑兵卫...","one-pixel overflow");
+    check(fit_label_pixels("ABCD EFGH...",48,true,measure)=="ABCD...","duplicated dots or space");
+    check(fit_label_pixels("§Y城£adm£港口§!",40,true,measure)=="§Y城£adm£...§!","pixel icon or reset");
+    check(fit_label_pixels("£adm 海岸线",26,true,measure)=="£adm ...","space-terminated icon");
+    check(!fit_label_pixels("first\nsecond",15,true,measure),"multiline preview changed");
+    check(!fit_label_pixels("wide",8,true,measure),"dots wider than box");
+    check(fit_label_pixels("Ae\u0301BCD",40,false,measure)=="Ae\u0301...","pixel grapheme split");
     std::cout<<"PASS: condition grammar and display budgets\n";
 }

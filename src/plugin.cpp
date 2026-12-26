@@ -351,8 +351,13 @@ std::shared_ptr<const eu4unicode::ShapedParagraph> editor_paragraph(void* widget
 EditorAction original_editor_text=nullptr;
 using EditorLines=void(*)(void*,int);
 EditorLines original_editor_lines=nullptr;
-void draw_editor_text(void* outer) { eu4unicode::EditorPresentation presentation(outer);original_editor_text(outer); }
+void draw_editor_text(void* outer) {
+    if(eu4unicode::draw_editor_label(outer)) return;
+    eu4unicode::EditorPresentation presentation(outer);
+    original_editor_text(outer);
+}
 void draw_editor_lines(void* outer,int index) {
+    if(eu4unicode::draw_editor_label(outer)) return;
     eu4unicode::EditorPresentation presentation(outer);
     original_editor_lines(outer,index);
 }

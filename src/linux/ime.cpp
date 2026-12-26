@@ -5,6 +5,7 @@
 #include "linux/paragraph.hpp"
 #include "editor_document.hpp"
 #include "formatted_text.hpp"
+#include "native_label_fit.hpp"
 #include "unicode_text.hpp"
 #include <algorithm>
 #include <array>
@@ -304,7 +305,38 @@ void preview_text(safetyhook::Context& context) {
     projection=std::move(next);
     previews.fetch_add(1,std::memory_order_relaxed);
 }
+// UpdateEditSprite and DisplayRow each own a different temporary CString.
+// Only this scratch row can receive an ellipsis. Never change the document.
+void editor_label(void* outer,String* row) noexcept {
+    auto field=static_cast<char*>(outer)+0xc8;
+    const auto font=member<void*>(field,0x98);
+    if(!font||member<bool>(outer,0x260)) return;
+    const auto table=member<void**>(font,0);
+    const EditorLabel editor{
+        outer==focused,member<bool>(outer,0x262)||member<std::uint64_t>(outer,0x2c8)||
+            member<std::uint64_t>(outer,0x2e8),
+        member<bool>(field,0xd8),member<bool>(field,0xd9),member<int>(field,0xdc),
+        member<std::uint16_t>(field,0x6a),reinterpret_cast<int(*)(void*)>(table[0x70/8])(font)};
+    if(!editor.single_line_preview()) return;
+    const auto text=reinterpret_cast<const String*>(field+0x30)->view();
+    if(text.empty()||text.size()>32000) return;
+    const auto margin=reinterpret_cast<int(*)(void*,bool)>(table[0xb0/8])(font,true);
+    const auto width=member<std::uint16_t>(field,0x68)-margin;
+    const auto formatted=member<bool>(field,0xe4);
+    const auto measure=reinterpret_cast<int(*)(void*,const char*,int,bool)>(table[0x68/8]);
+    try {
+        const auto display=fit_label_pixels(text,width,formatted,[&](std::string_view part) {
+            return measure(font,part.data(),static_cast<int>(part.size()),formatted);
+        });
+        if(display) reinterpret_cast<void*(*)(String*,std::size_t,std::size_t,const char*,std::size_t)>(
+            0x25a3f30)(row,0,row->size,display->data(),display->size());
+    } catch(...) {log("Linux single-line label measurement failed");}
+}
+void display_row(safetyhook::Context& context) {
+    editor_label(reinterpret_cast<void*>(context.r14),reinterpret_cast<String*>(context.rsp+0x30));
+}
 void preview(safetyhook::Context& context) {
+    editor_label(reinterpret_cast<void*>(context.r14),reinterpret_cast<String*>(context.rsp+0x38));
     try {preview_text(context);} catch(...) {
         projection={};clear_ime_presentation();clear_editor_view();
         static bool logged=false;if(!logged) {log("Linux IME display projection failed");logged=true;}
@@ -349,6 +381,7 @@ void prepare_ime(Hooks& hooks) {
     begin_hook=&hooks.add_inline(0x1ff5d22,reinterpret_cast<void*>(begin));
     end_hook=&hooks.add_inline(0x1ff5d28,reinterpret_cast<void*>(end));
     hooks.add_mid(0x20669ff,preview);
+    hooks.add_mid(0x2067207,display_row);
     hooks.add_mid(0x2066df7,caret_position);
     hooks.add_mid(0x2066e11,selection_position);
 }

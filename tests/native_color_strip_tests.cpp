@@ -1,3 +1,4 @@
+#include "native_label_fit.hpp"
 #include "native_layout_calls.hpp"
 #include "native_color_strip.hpp"
 #include <algorithm>
@@ -55,6 +56,19 @@ void check_native(std::string input,const std::string& expected) {
 }
 }
 int main() {
+    eu4unicode::PendingLabel next;
+    next.produced("Unit");
+    check(!next.consume("Other")&&!next.consume("Unit"),"stale unit label intent");
+    next.produced("Unit");
+    check(next.consume("Unit")&&!next.consume("Unit"),"label consumed twice");
+    eu4unicode::EditorLabel box{false,false,false,false,-1,28,16};
+    check(box.single_line_preview(),"one visible row not recognized");
+    box.focused=true;
+    check(!box.single_line_preview(),"focused edit was shortened");
+    box.focused=false;box.masked=true;
+    check(!box.single_line_preview(),"masked text preview");
+    box.masked=false;box.height=32;
+    check(!box.single_line_preview(),"two visible rows were shortened");
     check(eu4unicode::layout_substring_caller(0x159ff80)&&eu4unicode::layout_substring_caller(0x15a00a0),"list substring branch missing");
     check(!eu4unicode::layout_substring_caller(0x1704af0),"unrelated substring caller was included");
     eu4unicode::native_color_assign=assign_native;

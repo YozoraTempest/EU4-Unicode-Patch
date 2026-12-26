@@ -1,6 +1,6 @@
 #include "linux/native.hpp"
 #include "formatted_text.hpp"
-#include "text_operations.hpp"
+#include "native_label_fit.hpp"
 #include <climits>
 
 namespace eu4unicode::linux_native {
@@ -41,7 +41,9 @@ String* shorten(String* output,int limit,LabelKind kind) {
     return output;
 }
 String* unit_name(String* out,const void* unit,int limit) {
-    return shorten(unit_hook->call<String*>(out,unit,INT_MAX),limit,LabelKind::name);
+    auto label=shorten(unit_hook->call<String*>(out,unit,INT_MAX),limit,LabelKind::name);
+    pending_unit_label.produced(label->view());
+    return label;
 }
 String* idea_label(String* out,const void* modifier,int level,int limit) {
     return shorten(idea_hook->call<String*>(out,modifier,level,INT_MAX),limit,LabelKind::modifier);

@@ -62,6 +62,7 @@ const ImageProfile& eu4_1375_profile() {
             {0x159b687,"0fb60407498b8cc6200100004885c9","bitmap_measure_hook"},
             {0x159ef48,"f3410f10b6480800000fb604024d8b3cc64d85ff","bitmap_split_hook"},
             {0x159f1db,"ffc78bd7448b5310413bfa0f8d17020000","bitmap_advance_hook"},
+            {0x159f510,"488bc448895810488948085556574154","font label fitting"},
             {0x159f87d,"4c8b45b8f3410f10b0480800000fb604104d8b24c04d85e4","list_measure_hook"},
             {0x159fde5,"ffc38bf38b4f10440fb68d480100004533d23bd9","list_advance_hook"},
             {0x1704940,"48895c240848896c2418488974242048","SplitLong"},
