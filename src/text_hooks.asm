@@ -50,6 +50,7 @@ EXTERN dispatch_utf8:PROC
 EXTERN g_input_return:QWORD
 EXTERN trim_editor_grapheme:PROC
 EXTERN g_editor_fit_return:QWORD
+EXTERN g_editor_fit_notify:QWORD
 EXTERN bounded_text_length:PROC
 EXTERN g_text_limit_return:QWORD
 EXTERN mark_popup_font_glyph:PROC
@@ -208,6 +209,11 @@ editor_fit_hook PROC
     SAVE_CONTEXT
     mov rcx, rdi
     call trim_editor_grapheme
+    test al, al
+    jz editor_fit_retry
+    RESTORE_CONTEXT
+    jmp qword ptr [g_editor_fit_notify]
+editor_fit_retry:
     RESTORE_CONTEXT
     jmp qword ptr [g_editor_fit_return]
 editor_fit_hook ENDP

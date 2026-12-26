@@ -8,6 +8,7 @@
 #include "formatted_text_cache.hpp"
 #include "native_color_strip.hpp"
 #include "native_text_operations.hpp"
+#include "native_label_fit.hpp"
 #include "native_layout_calls.hpp"
 #include "unicode_editor.hpp"
 #include "native_editor_text.hpp"
@@ -800,10 +801,17 @@ bool consume_editor_commit(void* callback,const char* character) {
         return original_editor_character(callback,filtered.c_str());
     } catch(...) { log("Unicode queued commit failed; insertion excluded."); return false; }
 }
-extern "C" void trim_editor_grapheme(void* widget) {
+extern "C" bool trim_editor_grapheme(void* widget) {
     auto base=static_cast<std::byte*>(widget);
     auto text=reinterpret_cast<EngineString*>(base+0x30);
     const auto value=std::string_view(text->data(),static_cast<std::size_t>(text->size));
+    auto font=*reinterpret_cast<void**>(base+0x98);
+    if(font) {
+        const auto line_height=reinterpret_cast<int(*)(void*)>((*static_cast<void***>(font))[0x68/8])(font);
+        const eu4unicode::EditorLabel field{false,false,base[0xd8]!=std::byte{},base[0xd9]!=std::byte{},
+            *reinterpret_cast<int*>(base+0xdc),*reinterpret_cast<std::uint16_t*>(base+0x6a),line_height};
+        if(field.keep_overflow(value)) return true;
+    }
     if(eu4unicode::valid_utf8(value)&&!value.empty()) {
         using Position=std::uint32_t(*)(void*,std::uint32_t,std::uint32_t);
         const auto position=reinterpret_cast<Position>(image+0x153aa90)(widget,
@@ -824,7 +832,7 @@ extern "C" void trim_editor_grapheme(void* widget) {
                 const auto rows=reinterpret_cast<GetRows>(vtable[0x1a0/8])(widget);
                 *reinterpret_cast<std::uint16_t*>(base+0x60)=
                     static_cast<std::uint16_t>((rows->end-rows->begin)/40);
-                return;
+                return false;
             } catch(...) { log("Unicode editor fitting failed."); }
         }
     }
@@ -832,6 +840,7 @@ extern "C" void trim_editor_grapheme(void* widget) {
     using Backspace=void(*)(void*);
     const auto vtable=*static_cast<void***>(widget);
     reinterpret_cast<Backspace>(vtable[0x138/8])(widget);
+    return false;
 }
 void legacy_import_error(std::string_view source,int line,std::string_view key,
                          std::size_t offset,const char* error) {
@@ -944,7 +953,7 @@ std::uintptr_t g_map_fit_icon_end_return,g_map_adjust_gap_end_return,g_map_adjus
 std::uintptr_t g_country_shape_return,g_province_shape_return,g_country_gap_return,g_country_gap_skip;
 std::uintptr_t g_input_return;
 std::uintptr_t g_speed_increase_return,g_speed_other_return;
-std::uintptr_t g_editor_fit_return;
+std::uintptr_t g_editor_fit_return,g_editor_fit_notify;
 std::uintptr_t g_text_limit_return;
 std::uintptr_t g_font_allocate,g_font_duplicate,g_font_store_return,g_font_initialize,g_font_skip,g_engine_new;
 std::uintptr_t g_path_pair_return;
@@ -1371,6 +1380,7 @@ bool initialize(HMODULE module) {
     g_speed_increase_return=address(0x816de0);
     g_speed_other_return=address(0x816e12);
     g_editor_fit_return=address(0x1536e5d);
+    g_editor_fit_notify=address(0x1536e5f);
     g_text_limit_return=address(0x15989e4);
     g_font_allocate=address(0x1595cad);
     g_font_duplicate=address(0x1595d07);

@@ -27,9 +27,15 @@ inline thread_local PendingLabel pending_unit_label;
 struct EditorLabel {
     bool focused,masked,accepts_breaks,multiline;
     int max_rows,height,line_height;
-    bool single_line_preview() const noexcept {
-        return !focused&&!masked&&!accepts_breaks&&!multiline&&max_rows<=1&&
+    bool single_line() const noexcept {
+        return !accepts_breaks&&!multiline&&(max_rows==-1||max_rows==1)&&
             line_height>0&&height>0&&height/line_height<2;
+    }
+    bool single_line_preview() const noexcept {return !focused&&!masked&&single_line();}
+    // Write has already enforced the hard input capacity and filtered the
+    // payload. A soft line break in a one-row viewport must not delete text.
+    bool keep_overflow(std::string_view text) const noexcept {
+        return single_line()&&!text.empty()&&text.find_first_of("\r\n")==text.npos;
     }
 };
 }
