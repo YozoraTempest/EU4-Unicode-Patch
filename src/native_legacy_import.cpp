@@ -47,9 +47,17 @@ LegacyImportCounts legacy_import_counts() noexcept {
 }
 void import_legacy_localization(const EngineString* key,const EngineString* value,
                                int version,int,const NativeLocalizationContext* context) noexcept {
+    register_localization_value(key,value,version,context,LocalizationEncoding::mixed);
+}
+void register_localization_value(const EngineString* key,const EngineString* value,int version,
+                                 const NativeLocalizationContext* context,LocalizationEncoding encoding) noexcept {
     const auto key_text=std::string_view(key->data(),static_cast<std::size_t>(key->size));
     const auto text=std::string_view(value->data(),static_cast<std::size_t>(value->size));
     try {
+        if(encoding==LocalizationEncoding::utf8&&!valid_utf8(text)) {
+            diagnose("localization",context->line,key_text,0,"invalid UTF-8");
+            return;
+        }
         const auto decoded=normalize_legacy_text(text,LegacyHint::localization_yml);
         if(decoded.error!=LegacyError::none) {
             diagnose("localization",context->line,key_text,decoded.error_offset,legacy_error_name(decoded.error));return;

@@ -3,8 +3,13 @@
 #include "legacy_text.hpp"
 
 namespace eu4unicode {
-std::optional<std::string> yaml_parse_buffer(std::string_view input) {
+std::optional<std::string> yaml_parse_buffer(std::string_view input,LocalizationEncoding encoding) {
     if(input.empty()||input.substr(0,3)=="\xef\xbb\xbf") return std::nullopt;
+    if(encoding==LocalizationEncoding::utf8) {
+        if(!valid_utf8(input)) return std::nullopt;
+        // Registration handles escaped values and reports their key and line.
+        return std::string("\xef\xbb\xbf").append(input);
+    }
     const auto first_line=input.substr(0,input.find_first_of("\r\n"));
     const auto language_header=first_line.size()>2&&first_line.substr(0,2)=="l_"&&
         first_line.find(':')!=std::string_view::npos;
