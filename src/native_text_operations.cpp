@@ -69,7 +69,9 @@ void fit(void* font,const EngineString* source,EngineString* output,int width,in
     if(const auto available=pending_unit_label.take_width(text,width,padding?padding[0]:-1,breaks)) {
         if(const auto label=pixel_label(font,text,*available,formatted)) {
             DisplayString shown(*label);
-            return original_fit(font,&shown.value,output,width,height,padding,truncate,breaks,formatted,output_height,clipped);
+            original_fit(font,&shown.value,output,width,height,padding,truncate,breaks,formatted,output_height,clipped);
+            if(clipped) *clipped=true;
+            return;
         }
     }
     original_fit(font,source,output,width,height,padding,truncate,breaks,formatted,output_height,clipped);

@@ -1,5 +1,6 @@
 #pragma once
 #include "text_operations.hpp"
+#include "unicode_text.hpp"
 
 namespace eu4unicode {
 // GetTruncatedName has a column budget but no font. The synchronous text
@@ -43,7 +44,7 @@ struct EditorLabel {
     // Write has already enforced the hard input capacity and filtered the
     // payload. A soft line break in a one-row viewport must not delete text.
     bool keep_overflow(std::string_view text) const noexcept {
-        return single_line()&&!text.empty()&&text.find_first_of("\r\n")==text.npos;
+        return single_line()&&!text.empty()&&text.find_first_of("\r\n")==text.npos&&valid_utf8(text);
     }
 };
 }

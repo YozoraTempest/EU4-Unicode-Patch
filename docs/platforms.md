@@ -11,7 +11,7 @@
 - `cmake/windows.cmake` 配置 Windows ICU 导入、MASM、原生适配、DLL、现有工具与测试。
 - `cmake/linux-core.cmake` 配置 ICU 头文件、运行时 ICU 解析、PIC、Linux 核心测试及 ELF 游戏插件。
 
-Windows 的 `native_editor_text.cpp` 和 `native_search.cpp` 保留在宿主。Linux 使用自身的编辑与搜索入口，Windows 编辑适配只在 Linux 的跨平台契约测试中编译。
+Windows 宿主编译 `native_editor_text.cpp` 和 `native_search.cpp`。Linux 宿主使用自己的编辑与搜索入口。在 Linux 构建中，只有跨平台契约测试编译 `native_editor_text.cpp`。
 
 ## 共用范围
 

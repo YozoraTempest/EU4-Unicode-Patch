@@ -59,6 +59,8 @@ int main() {
     check(!idea("无冒号的完整说明",5),"no suffix");
     check(idea("甲: 乙丙丁戊己庚: +5%",9)=="甲: 乙...: +5%","last colon");
     check(!idea("文艺使节威望: +10%",27),"short modifier");
+    check(!idea("甲乙e\u0301, 丙丁: +5%",16),"combining mark inflated compound width");
+    check(!idea("甲乙👩‍🚀, 丙丁: +5%",17),"joined emoji inflated compound width");
     const std::string permission="允许编组新卫队军, 近卫军团的兵力加成: §G+25.0%§!";
     check(!idea(permission,45),"wide permission label cut");
     check(idea(permission,27)=="允许编…, 近卫军团…: §G+25.0%§!","permission consumed numeric suffix");

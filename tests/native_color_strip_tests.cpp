@@ -67,6 +67,7 @@ int main() {
     check(box.single_line_preview(),"one visible row not recognized");
     check(box.keep_overflow("5French Royal Expeditionary Corps"),"soft wrap deleted preset text");
     check(!box.keep_overflow("first\nsecond"),"hard line count bypassed");
+    check(!box.keep_overflow("incomplete\xe5\x8f"),"invalid editor input bypassed native handling");
     box.focused=true;box.max_rows=1;
     check(box.keep_overflow("超长预置军名"),"focus changed data limit");
     check(box.edge_row("abcdef",true,2)==2&&box.edge_row("abcdef",false,2)==0,"soft-wrapped Home and End");

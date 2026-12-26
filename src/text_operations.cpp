@@ -40,6 +40,24 @@ int columns(const TextUnit& unit) {
            u_hasBinaryProperty(unit.scalar,UCHAR_EMOJI_PRESENTATION)?2:1;
 }
 
+// Units in one grapheme share a single column budget, even when colour
+// commands intervene. Advance once over the cached raw byte boundaries.
+class ClusterColumns {
+    const std::vector<std::size_t>& boundaries;
+    std::size_t next=0;
+    int width=0;
+public:
+    explicit ClusterColumns(const FormattedText& layout):boundaries(layout.prefixes()) {}
+    int add(const TextUnit& unit) noexcept {
+        if(unit.kind!=TextUnitKind::color) width=std::max(width,columns(unit));
+        while(next<boundaries.size()&&boundaries[next]<unit.end) ++next;
+        if(next==boundaries.size()||boundaries[next]!=unit.end) return 0;
+        const int result=width;
+        width=0;
+        return result;
+    }
+};
+
 void append_resets(std::string& result,std::string_view body,std::size_t cut,std::size_t cut_colors) {
     // Preserve exactly the resets that closed retained text. A run
     // of colour codes may have one reset; a discarded inner span
@@ -77,22 +95,19 @@ std::optional<std::string> ellipsize(std::string_view body,std::size_t budget,bo
     // complete, displayable name. Never hand an ICU exception to the caller.
     try {layout=label_layout(body,true);}
     catch(const std::runtime_error&) {return std::nullopt;}
-    const auto& boundaries=layout->prefixes();
-    auto boundary=boundaries.begin();
+    ClusterColumns cluster(*layout);
     std::size_t used=0,cut=0;
-    int cluster=0;
     std::size_t colors=0,cut_colors=0;
     for(std::size_t i=0;i<body.size();) {
         const auto unit=native_text_unit(body,i);
         if(unit.kind==TextUnitKind::color) {
             if(body[unit.end-1]!='!') ++colors;
             else if(colors) --colors;
-        } else cluster=std::max(cluster,columns(unit));
+        }
         i=unit.end;
-        while(boundary!=boundaries.end()&&*boundary<i) ++boundary;
-        if(!cluster||boundary==boundaries.end()||*boundary!=i) continue;
-        used+=cluster;
-        cluster=0;
+        const auto width=cluster.add(unit);
+        if(!width) continue;
+        used+=width;
         if(used<=prefix_budget) {cut=i;cut_colors=colors;}
         if(used>budget) {
             std::string result(body.substr(0,cut));
@@ -108,6 +123,12 @@ std::optional<std::string> ellipsize(std::string_view body,std::size_t budget,bo
 // values, styles and separators before dividing the space between names.
 std::optional<std::string> compound_label(std::string_view source,std::size_t budget) {
     struct Field {std::string_view name,suffix;std::size_t width;};
+    if(std::all_of(source.begin(),source.end(),[](unsigned char c){return c<128;}))
+        return std::nullopt;
+    std::shared_ptr<const FormattedText> layout;
+    try {layout=label_layout(source,true);}
+    catch(const std::runtime_error&) {return std::nullopt;}
+    ClusterColumns cluster(*layout);
     std::vector<Field> fields;
     std::size_t fixed=0,total=0;
     bool wide=false;
@@ -122,8 +143,8 @@ std::optional<std::string> compound_label(std::string_view source,std::size_t bu
         for(auto i=begin;i<end;) {
             const auto unit=native_text_unit(source,i);
             i=unit.end;
+            const auto width=cluster.add(unit);
             if(unit.kind==TextUnitKind::color) continue;
-            const auto width=columns(unit);
             if(unit.begin<colon) {
                 field.width+=width;
                 wide|=unit.kind==TextUnitKind::glyph&&width==2;

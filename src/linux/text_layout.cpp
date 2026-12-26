@@ -179,7 +179,7 @@ void real(void* font,const String* source,String* output,int width,int height,
             reinterpret_cast<void(*)(void*,std::size_t,std::size_t,const char*,std::size_t)>(0x25a3f30)(
                 output,0,output->size,fitted->text.data(),fitted->text.size());
             if(output_height) *output_height=fitted->height;
-            if(clipped&&fitted->ellipsis) *clipped=true;
+            if(clipped&&(label||fitted->ellipsis)) *clipped=true;
             if(fitted_paragraphs.fetch_add(1)<4) log("Linux paragraph fit renderer=real width=%d limit=%d output-height=%d lines=%zu clipped=%d truncate=%d break-lines=%d formatted=%d bytes=%zu",
                 width,height,fitted->height,fitted->lines,fitted->clipped,truncate,break_lines,formatted,fitted->text.size());
             return;
@@ -189,6 +189,7 @@ void real(void* font,const String* source,String* output,int width,int height,
     Scope scope(text,fit_scope);
     real_hook->call<void>(font,&text.native,output,width,height,padding,
                          truncate,break_lines,formatted,output_height,clipped);
+    if(clipped&&label) *clipped=true;
 }
 int width(void* font,const char* source,int length,bool formatted) {
     if(!source) return width_hook->call<int>(font,source,length,formatted);
