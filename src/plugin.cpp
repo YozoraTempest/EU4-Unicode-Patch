@@ -8,7 +8,6 @@
 #include "formatted_text_cache.hpp"
 #include "native_color_strip.hpp"
 #include "native_text_operations.hpp"
-#include "native_label_fit.hpp"
 #include "native_layout_calls.hpp"
 #include "unicode_editor.hpp"
 #include "native_editor_text.hpp"
@@ -218,6 +217,9 @@ void focus_editor_ime_rect(void* outer) {
         eu4unicode::focus_native_editor(outer);
 }
 void blur_editor_ime_rect(void* outer) {
+    // Refresh before native focus observers can detach the sprite.
+    if(static_cast<const std::byte*>(outer)[0xc4]==std::byte{}&&eu4unicode::focused_native_editor()==outer)
+        eu4unicode::draw_editor_label(outer,true);
     original_editor_blur(outer);
     eu4unicode::blur_native_editor(outer);
     if(editor_ime_rect_state.owner==outer) editor_ime_rect_state={};
@@ -578,6 +580,23 @@ void editor_arrow(void* widget,bool right) {
             reinterpret_cast<void(*)(void*)>((*static_cast<void***>(widget))[0x208/8])(widget);
     } catch(...) { log("Unicode editor movement failed; native action retained.");original(widget); }
 }
+EditorAction original_home=nullptr,original_end=nullptr;
+void editor_edge(void* widget,bool end) {
+    auto outer=static_cast<std::byte*>(eu4unicode::focused_native_editor());
+    if(outer&&outer+0xc8==widget&&!eu4unicode::native_ime_owns_edit_keys()) {
+        const auto editor=eu4unicode::editor_label_info(widget,outer);
+        auto field=static_cast<std::byte*>(widget);
+        const auto& source=*reinterpret_cast<const EngineString*>(field+0x30);
+        const auto last=end?reinterpret_cast<int(*)(void*)>(image+0x1539f90)(widget):0;
+        if(const auto row=editor.edge_row({source.data(),source.size},end,last)) {
+            clear_editor_affinity();
+            *reinterpret_cast<std::uint16_t*>(field+0x56)=static_cast<std::uint16_t>(*row);
+        }
+    }
+    (end?original_end:original_home)(widget);
+}
+void editor_home(void* widget) {editor_edge(widget,false);}
+void editor_end(void* widget) {editor_edge(widget,true);}
 void editor_left(void* widget) { editor_arrow(widget,false); }
 void editor_right(void* widget) { editor_arrow(widget,true); }
 void editor_selection(void* widget) {
@@ -805,13 +824,7 @@ extern "C" bool trim_editor_grapheme(void* widget) {
     auto base=static_cast<std::byte*>(widget);
     auto text=reinterpret_cast<EngineString*>(base+0x30);
     const auto value=std::string_view(text->data(),static_cast<std::size_t>(text->size));
-    auto font=*reinterpret_cast<void**>(base+0x98);
-    if(font) {
-        const auto line_height=reinterpret_cast<int(*)(void*)>((*static_cast<void***>(font))[0x68/8])(font);
-        const eu4unicode::EditorLabel field{false,false,base[0xd8]!=std::byte{},base[0xd9]!=std::byte{},
-            *reinterpret_cast<int*>(base+0xdc),*reinterpret_cast<std::uint16_t*>(base+0x6a),line_height};
-        if(field.keep_overflow(value)) return true;
-    }
+    if(eu4unicode::editor_label_info(widget).keep_overflow(value)) return true;
     if(eu4unicode::valid_utf8(value)&&!value.empty()) {
         using Position=std::uint32_t(*)(void*,std::uint32_t,std::uint32_t);
         const auto position=reinterpret_cast<Position>(image+0x153aa90)(widget,
@@ -1643,6 +1656,10 @@ bool initialize(HMODULE module) {
            MH_CreateHook(image+0x1536e51,reinterpret_cast<void*>(editor_fit_hook),nullptr)!=MH_OK ||
            MH_CreateHook(image+0x15366c0,reinterpret_cast<void*>(editor_key),
              reinterpret_cast<void**>(&original_editor_key))!=MH_OK ||
+           MH_CreateHook(image+0x15386b0,reinterpret_cast<void*>(editor_home),
+             reinterpret_cast<void**>(&original_home))!=MH_OK ||
+           MH_CreateHook(image+0x1538740,reinterpret_cast<void*>(editor_end),
+             reinterpret_cast<void**>(&original_end))!=MH_OK ||
            MH_CreateHook(image+0x15384d0,reinterpret_cast<void*>(editor_left),
              reinterpret_cast<void**>(&original_editor_left))!=MH_OK ||
            MH_CreateHook(image+0x15385a0,reinterpret_cast<void*>(editor_right),

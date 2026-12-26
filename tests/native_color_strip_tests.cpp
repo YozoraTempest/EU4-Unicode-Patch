@@ -67,8 +67,12 @@ int main() {
     check(!box.keep_overflow("first\nsecond"),"hard line count bypassed");
     box.focused=true;box.max_rows=1;
     check(box.keep_overflow("超长预置军名"),"focus changed data limit");
+    check(box.edge_row("abcdef",true,2)==2&&box.edge_row("abcdef",false,2)==0,"soft-wrapped Home and End");
+    check(!box.edge_row("abc\ndef",true,2)&&!box.edge_row("abc",true,-1),"explicit rows or invalid last index");
     check(!box.single_line_preview(),"focused edit was shortened");
-    box.focused=false;box.masked=true;
+    box.masked=true;
+    check(!box.edge_row("abcdef",true,2),"masked editor row changed");
+    box.focused=false;
     check(!box.single_line_preview(),"masked text preview");
     box.masked=false;box.height=32;
     check(!box.keep_overflow("multi"),"multiline input changed");

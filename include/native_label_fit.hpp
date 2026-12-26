@@ -31,6 +31,12 @@ struct EditorLabel {
         return !accepts_breaks&&!multiline&&(max_rows==-1||max_rows==1)&&
             line_height>0&&height>0&&height/line_height<2;
     }
+    // Native Home/End operate on the current visual row. Keep the native
+    // selection and hit-testing model, choosing the document edge row first.
+    std::optional<int> edge_row(std::string_view text,bool end,int last) const noexcept {
+        if(!focused||masked||!keep_overflow(text)||last<0||last>65535) return std::nullopt;
+        return end?last:0;
+    }
     bool single_line_preview() const noexcept {return !focused&&!masked&&single_line();}
     // Write has already enforced the hard input capacity and filtered the
     // payload. A soft line break in a one-row viewport must not delete text.

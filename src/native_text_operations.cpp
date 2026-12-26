@@ -1,6 +1,5 @@
 #include "native_text_operations.hpp"
 #include "native_color_strip.hpp"
-#include "native_label_fit.hpp"
 #include <MinHook.h>
 #include <intrin.h>
 #include <climits>
@@ -80,17 +79,24 @@ EngineString* idea_label(EngineString* output,const void* modifier,int level,int
 }
 }
 
-bool draw_editor_label(void* outer) noexcept {
+EditorLabel editor_label_info(void* widget,void* outer) noexcept {
+    auto field=static_cast<std::byte*>(widget),base=static_cast<std::byte*>(outer);
+    auto font=*reinterpret_cast<void**>(field+0x98);
+    return {base&&base[0x260]!=std::byte{},
+        base&&(base[0x262]!=std::byte{}||*reinterpret_cast<std::uint64_t*>(base+0x2d0)||
+            *reinterpret_cast<std::uint64_t*>(base+0x2f0)),
+        field[0xd8]!=std::byte{},field[0xd9]!=std::byte{},*reinterpret_cast<int*>(field+0xdc),
+        *reinterpret_cast<std::uint16_t*>(field+0x6a),
+        font?reinterpret_cast<int(*)(void*)>((*static_cast<void***>(font))[0x68/8])(font):0};
+}
+bool draw_editor_label(void* outer,bool losing_focus) noexcept {
     auto base=static_cast<std::byte*>(outer),field=base+0xc8;
     auto node=*reinterpret_cast<void**>(base+0x1e8);
     auto font=*reinterpret_cast<void**>(field+0x98);
     if(!node||!font) return false;
     const auto table=*static_cast<void***>(font);
-    const EditorLabel editor{
-        base[0x260]!=std::byte{},base[0x262]!=std::byte{}||*reinterpret_cast<std::uint64_t*>(base+0x2d0)||
-            *reinterpret_cast<std::uint64_t*>(base+0x2f0),
-        field[0xd8]!=std::byte{},field[0xd9]!=std::byte{},*reinterpret_cast<int*>(field+0xdc),
-        *reinterpret_cast<std::uint16_t*>(field+0x6a),reinterpret_cast<int(*)(void*)>(table[0x68/8])(font)};
+    auto editor=editor_label_info(field,outer);
+    if(losing_focus) editor.focused=false;
     if(!editor.single_line_preview()) return false;
     const auto& text=*reinterpret_cast<EngineString*>(field+0x30);
     if(!text.size||text.size>32000) return false;

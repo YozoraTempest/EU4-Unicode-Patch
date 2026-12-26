@@ -21,6 +21,7 @@ struct Rect {int x,y,w,h;};
 // GetScreenPosition returns two floats in the low half of XMM0 (SysV SSE).
 struct Point {float x,y;};
 static_assert(sizeof(Point)==8);
+SafetyHookInline *home_hook=nullptr,*end_key_hook=nullptr;
 SafetyHookInline *poll_hook=nullptr,*focus_hook=nullptr,*blur_hook=nullptr,*cursor_hook=nullptr;
 SafetyHookInline *begin_hook=nullptr,*end_hook=nullptr,*destroy_hook=nullptr;
 void* focused=nullptr;
@@ -305,6 +306,36 @@ void preview_text(safetyhook::Context& context) {
     projection=std::move(next);
     previews.fetch_add(1,std::memory_order_relaxed);
 }
+EditorLabel label_info(void* outer) noexcept {
+    auto field=static_cast<char*>(outer)+0xc8;
+    const auto font=member<void*>(field,0x98);
+    return {outer==focused||member<bool>(outer,0x260),
+        member<bool>(outer,0x262)||member<std::uint64_t>(outer,0x2c8)||member<std::uint64_t>(outer,0x2e8),
+        member<bool>(field,0xd8),member<bool>(field,0xd9),member<int>(field,0xdc),
+        member<std::uint16_t>(field,0x6a),
+        font?reinterpret_cast<int(*)(void*)>(member<void**>(font,0)[0x70/8])(font):0};
+}
+void editor_edge(void* field,bool end) {
+    if(focused&&static_cast<char*>(focused)+0xc8==field&&preedit.empty()) {
+        const auto editor=label_info(focused);
+        const auto last=end?reinterpret_cast<int(*)(void*)>(0x20d4a38)(field):0;
+        const auto text=reinterpret_cast<String*>(static_cast<char*>(field)+0x30)->view();
+        if(const auto row=editor.edge_row(text,end,last)) {
+            const auto index=static_cast<std::uint16_t>(*row);
+            std::memcpy(static_cast<char*>(field)+0x56,&index,sizeof(index));
+        }
+    }
+    (end?end_key_hook:home_hook)->call<void>(field);
+}
+void editor_home(void* field) {editor_edge(field,false);}
+void editor_end(void* field) {editor_edge(field,true);}
+void refresh_blurred_label(safetyhook::Context& context) {
+    // The focus flag has been cleared. Refresh before invoking observers,
+    // which may replace or destroy the editor.
+    auto outer=reinterpret_cast<void*>(context.rbx);
+    if(!member<bool>(outer,0xc4)&&member<void*>(outer,0x1e8)&&label_info(outer).single_line_preview())
+        reinterpret_cast<void(*)(void*)>(0x2066944)(outer);
+}
 // UpdateEditSprite and DisplayRow each own a different temporary CString.
 // Only this scratch row can receive an ellipsis. Never change the document.
 void editor_label(void* outer,String* row) noexcept {
@@ -312,12 +343,7 @@ void editor_label(void* outer,String* row) noexcept {
     const auto font=member<void*>(field,0x98);
     if(!font||member<bool>(outer,0x260)) return;
     const auto table=member<void**>(font,0);
-    const EditorLabel editor{
-        outer==focused,member<bool>(outer,0x262)||member<std::uint64_t>(outer,0x2c8)||
-            member<std::uint64_t>(outer,0x2e8),
-        member<bool>(field,0xd8),member<bool>(field,0xd9),member<int>(field,0xdc),
-        member<std::uint16_t>(field,0x6a),reinterpret_cast<int(*)(void*)>(table[0x70/8])(font)};
-    if(!editor.single_line_preview()) return;
+    if(!label_info(outer).single_line_preview()) return;
     const auto text=reinterpret_cast<const String*>(field+0x30)->view();
     if(text.empty()||text.size()>32000) return;
     const auto margin=reinterpret_cast<int(*)(void*,bool)>(table[0xb0/8])(font,true);
@@ -380,6 +406,10 @@ void prepare_ime(Hooks& hooks) {
     cursor_hook=&hooks.add_inline(0x2066cac,reinterpret_cast<void*>(cursor));
     begin_hook=&hooks.add_inline(0x1ff5d22,reinterpret_cast<void*>(begin));
     end_hook=&hooks.add_inline(0x1ff5d28,reinterpret_cast<void*>(end));
+    verify_site(0x20d4a38);
+    home_hook=&hooks.add_inline(0x20d79de,reinterpret_cast<void*>(editor_home));
+    end_key_hook=&hooks.add_inline(0x20d7a40,reinterpret_cast<void*>(editor_end));
+    hooks.add_mid(0x206745d,refresh_blurred_label);
     hooks.add_mid(0x20669ff,preview);
     hooks.add_mid(0x2067207,display_row);
     hooks.add_mid(0x2066df7,caret_position);
