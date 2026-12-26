@@ -106,7 +106,7 @@ set(SAFETYHOOK_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(SAFETYHOOK_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
 add_subdirectory(vendor/safetyhook EXCLUDE_FROM_ALL)
 add_library(EU4UnicodePatchLinux SHARED
-    src/linux/bootstrap.cpp src/linux/profile.cpp
+    src/linux/bootstrap.cpp src/linux/profile.cpp src/linux/text_operations.cpp
     src/linux/script_legacy.cpp src/linux/localized_format.cpp
     src/linux/localization.cpp src/linux/script_bom.cpp src/linux/bitmap_fonts.cpp src/linux/text_layout.cpp src/linux/map_names.cpp
     src/linux/font_pages.cpp src/linux/font_draw.cpp src/linux/paragraph.cpp src/linux/paragraph_fit.cpp

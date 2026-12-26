@@ -41,6 +41,7 @@ int patched_main(int argc,char** argv,char** envp) {
         prepare_font_pages(*hooks);
         prepare_font_draw(*hooks);
         prepare_text_layout(*hooks);
+        prepare_text_operations(*hooks);
         prepare_map_names(*hooks);
         prepare_mod_registry(*hooks);
         prepare_editor_layout(*hooks);

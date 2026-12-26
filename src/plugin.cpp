@@ -7,6 +7,7 @@
 #include "formatted_text.hpp"
 #include "formatted_text_cache.hpp"
 #include "native_color_strip.hpp"
+#include "native_text_operations.hpp"
 #include "unicode_editor.hpp"
 #include "native_editor_text.hpp"
 #include "native_editor_presentation.hpp"
@@ -1519,6 +1520,7 @@ bool initialize(HMODULE module) {
             log("Hook creation failed; no hooks enabled."); return false;
         }
     }
+    if(!eu4unicode::prepare_text_operations(image)) { log("Text operation hook creation failed.");return false; }
     if(MH_CreateHook(image+0x1705180,reinterpret_cast<void*>(transliterate_save_path),
         reinterpret_cast<void**>(&original_transliterate))!=MH_OK) {
         log("Save path hook creation failed; no hooks enabled."); return false;

@@ -10,7 +10,7 @@ namespace eu4unicode {
 namespace {
 bool icon_byte(unsigned char value) noexcept {
     return (value>='0'&&value<='9')||(value>='A'&&value<='Z')||
-           (value>='a'&&value<='z')||value=='_';
+           (value>='a'&&value<='z')||value=='_'||value=='|';
 }
 Scalar native_scalar(std::string_view value) noexcept {
     auto scalar=decode(value);

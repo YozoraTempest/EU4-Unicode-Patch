@@ -100,6 +100,7 @@ target_compile_definitions(eu4_unicode_probe PRIVATE EU4_UNICODE_RESEARCH)
 set_source_files_properties(src/text_hooks.asm src/layout_hooks.asm src/popup_hooks.asm src/map_hooks.asm src/font_hooks.asm
     PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/hook_context.inc")
 foreach(target eu4_unicode_probe eu4_unicode_patch)
+    target_sources(${target} PRIVATE src/native_text_operations.cpp)
     target_include_directories(${target} PRIVATE src)
     target_link_options(${target} PRIVATE "/MAP:${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
     target_link_libraries(${target} PRIVATE formatted_text native_color_strip unicode_editor unicode_search native_steam_presence native_script_bom native_yaml native_mod_registry legacy_text native_name_order localized_format glyph_registry native_ime native_font_atlas font_assets font_atlas_assets minhook executable_compatibility)
