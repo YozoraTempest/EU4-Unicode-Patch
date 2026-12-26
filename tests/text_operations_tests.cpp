@@ -14,6 +14,8 @@ int main() {
         check(!inspect_format_byte(cp,encode(cp).size()),"glyph mistaken for a format lead");
     for(const auto cp:{0xa3u,0xa4u,0xa7u})
         check(inspect_format_byte(cp,1)&&inspect_format_byte(cp,2),"missing native or UTF-8 command");
+    check(decode_mixed("\x93").value==0x201c&&decode_mixed("\x93").bytes==1,"Windows-1252 mapping");
+    check(FormattedText("\x93港口\x94").visible_text()=="“港口”","mixed visible text");
     std::string scratch="§Y口古大çäã£adm|1£ @TAG ¤2§! £5, §正文";
     const auto native=native_marker_text(scratch,scratch);
     check(native=="\xa7Y口古大çäã\xa3" "adm|1\xa3 @TAG \xa4" "2\xa7! £5, §正文","normalization alias or literal lost");
@@ -47,6 +49,9 @@ int main() {
     check(name("1🇫🇷1234567",6)=="1🇫🇷...","regional pair split");
     check(name("§Y红蓝绿白§!",6)=="§Y红...§!","unclosed UTF-8 color");
     check(name("\xa7Y红蓝绿白\xa7!",6)=="\xa7Y红...\xa7!","unclosed native color");
+    check(name("§Y\xa7G红蓝绿白\xa7!§!",6)=="§Y\xa7G红...\xa7!§!","nested mixed resets");
+    check(name("§R§Y红蓝绿白§!",6)=="§R§Y红...§!","extra reset added");
+    check(name("§Y红蓝\xa7G绿白\xa7!§!",6)=="§Y红...§!","discarded style leaked");
     check(name("A£adm£BBBBB",6)=="A£adm£...","icon cut");
     check(name("A@FRABBBBB",6)=="A@FRA...","flag cut");
     check(name("A\xb7中abcdef",5)=="A\xb7...","mixed encoding offset");
@@ -54,6 +59,10 @@ int main() {
     check(!idea("无冒号的完整说明",5),"no suffix");
     check(idea("甲: 乙丙丁戊己庚: +5%",9)=="甲: 乙...: +5%","last colon");
     check(!idea("文艺使节威望: +10%",27),"short modifier");
+    const std::string pair="甲乙丙丁戊己: \xa7G+25.0%\xa7!, 海港守备新奖励: §G+25.0%§!";
+    check(!idea(pair,45),"compound modifier shortened despite fitting");
+    check(idea(pair,27)=="甲…: \xa7G+25.0%\xa7!, 海港…: §G+25.0%§!","compound value cut");
+    check(idea("Quality: +2, Discipline: +4",15)=="Quality: +2,...: +4","English compound");
     check(FormattedText("城£adm£港").prefix(7)==3,"hard byte boundary cut an icon");
     std::cout<<"PASS: condition grammar and display budgets\n";
 }
