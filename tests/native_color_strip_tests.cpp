@@ -1,3 +1,4 @@
+#include "native_layout_calls.hpp"
 #include "native_color_strip.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -54,6 +55,8 @@ void check_native(std::string input,const std::string& expected) {
 }
 }
 int main() {
+    check(eu4unicode::layout_substring_caller(0x159ff80)&&eu4unicode::layout_substring_caller(0x15a00a0),"list substring branch missing");
+    check(!eu4unicode::layout_substring_caller(0x1704af0),"unrelated substring caller was included");
     eu4unicode::native_color_assign=assign_native;
     eu4unicode::native_color_log=record_failure;
     for(int repeat=0;repeat<100;++repeat) {

@@ -177,8 +177,6 @@ int main() {
         }
         const std::string native_color="\xa7Y"+std::string(u8"中文")+"\xa7!";
         check(FormattedText(native_color).visible_text()==u8"中文","compiled native color literal lost its meaning");
-        check(layout_substring_caller(0x159ff80)&&layout_substring_caller(0x15a00a0),"list substring branch missing");
-        check(!layout_substring_caller(0x1704af0),"unrelated substring caller was included");
         std::cout<<"PASS: native formatted text, bounded layout cache, complete prefixes and scalar positions\n";
         return 0;
     } catch(const std::exception& error) {

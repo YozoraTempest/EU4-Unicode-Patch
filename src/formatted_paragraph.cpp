@@ -63,7 +63,7 @@ ParagraphText::ParagraphText(std::string_view source,bool formatted,IconMeasure 
         } else {
             const auto scalar=decode(source.substr(offset));
             if(!scalar.valid||!scalar.value||scalar.value=='\t'||(formatted&&
-                (scalar.value==0xa7||scalar.value==0xa3||scalar.value==0xa4||
+                (native_marker(scalar.value)||
                  scalar.value=='@'||scalar.value=='{'||scalar.value=='$')))
                 throw std::invalid_argument("Unsupported native paragraph command or encoding");
             glyph=std::string(source.substr(offset,scalar.bytes));

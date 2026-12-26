@@ -8,6 +8,7 @@
 #include "formatted_text_cache.hpp"
 #include "native_color_strip.hpp"
 #include "native_text_operations.hpp"
+#include "native_layout_calls.hpp"
 #include "unicode_editor.hpp"
 #include "native_editor_text.hpp"
 #include "native_editor_presentation.hpp"
@@ -1066,17 +1067,17 @@ std::uint64_t format_layout_range(const char* source,std::size_t length) noexcep
 std::uint64_t decode_z(const char* text) noexcept {
     std::size_t length=0;
     while(length<4 && text[length]) ++length;
-    const auto scalar=eu4unicode::decode({text,length});
+    const auto scalar=eu4unicode::decode_mixed({text,length});
     // Engine-owned compiled literals still include Windows-1252 bytes. This
     // adapter is confined to glyph lookup; localization input remains strict.
-    const auto slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):eu4unicode::cp1252_scalar(static_cast<unsigned char>(*text));
+    const auto slot=eu4unicode::bitmap_slot(scalar.value);
     const auto consumed=scalar.bytes?scalar.bytes:1;
     return slot | (static_cast<std::uint64_t>(consumed-1)<<32);
 }
 std::uint64_t copy_scalar(const char* source,std::size_t remaining,char* destination,std::size_t available) noexcept {
-    auto scalar=eu4unicode::decode({source,remaining});
+    const auto scalar=eu4unicode::decode_mixed({source,remaining});
     const auto consumed=scalar.bytes?scalar.bytes:1;
-    last_slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):eu4unicode::cp1252_scalar(static_cast<unsigned char>(*source));
+    last_slot=eu4unicode::bitmap_slot(scalar.value);
     if(consumed<=available) std::memcpy(destination,source,consumed);
     // main_measure_hook reads last_slot. The copy hook only needs to know
     // whether the engine may inspect the final byte for formatting.

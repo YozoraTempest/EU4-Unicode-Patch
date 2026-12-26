@@ -22,9 +22,7 @@ template<class T> T read(std::uintptr_t address) noexcept {
     T result;std::memcpy(&result,reinterpret_cast<void*>(address),sizeof(T));return result;
 }
 Scalar scalar(const char* text,std::size_t remaining) noexcept {
-    auto result=decode({text,std::min<std::size_t>(4,remaining)});
-    if(!result.valid) return {cp1252_scalar(static_cast<unsigned char>(*text)),1,false};
-    return result;
+    return decode_mixed({text,std::min<std::size_t>(4,remaining)});
 }
 Scalar scalar_z(const char* text) noexcept {
     std::size_t bytes=0;
