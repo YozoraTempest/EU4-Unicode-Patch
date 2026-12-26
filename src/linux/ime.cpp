@@ -321,6 +321,7 @@ void editor_edge(void* field,bool end) {
         const auto last=end?reinterpret_cast<int(*)(void*)>(0x20d4a38)(field):0;
         const auto text=reinterpret_cast<String*>(static_cast<char*>(field)+0x30)->view();
         if(const auto row=editor.edge_row(text,end,last)) {
+            forget_editor_buffer(field);
             const auto index=static_cast<std::uint16_t>(*row);
             std::memcpy(static_cast<char*>(field)+0x56,&index,sizeof(index));
         }

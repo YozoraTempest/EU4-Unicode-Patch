@@ -8,7 +8,6 @@
 #include "formatted_text_cache.hpp"
 #include "native_color_strip.hpp"
 #include "native_text_operations.hpp"
-#include "native_layout_calls.hpp"
 #include "unicode_editor.hpp"
 #include "native_editor_text.hpp"
 #include "native_editor_presentation.hpp"

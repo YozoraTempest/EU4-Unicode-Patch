@@ -1,5 +1,5 @@
 #include "native_label_fit.hpp"
-#include "native_layout_calls.hpp"
+#include "executable_compatibility.hpp"
 #include "native_color_strip.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -58,9 +58,11 @@ void check_native(std::string input,const std::string& expected) {
 int main() {
     eu4unicode::PendingLabel next;
     next.produced("Unit");
-    check(!next.consume("Other")&&!next.consume("Unit"),"stale unit label intent");
+    check(!next.take_width("Other",154,4,false)&&!next.take_width("Unit",154,4,false),"stale unit label intent");
     next.produced("Unit");
-    check(next.consume("Unit")&&!next.consume("Unit"),"label consumed twice");
+    check(!next.take_width("Unit",154,4,true)&&!next.take_width("Unit",154,-1,false)&&
+          !next.take_width("Unit",8,4,false),"invalid or multiline fit consumed label");
+    check(next.take_width("Unit",154,4,false)==146&&!next.take_width("Unit",154,4,false),"label consumed twice");
     eu4unicode::EditorLabel box{false,false,false,false,-1,28,16};
     check(box.single_line_preview(),"one visible row not recognized");
     check(box.keep_overflow("5French Royal Expeditionary Corps"),"soft wrap deleted preset text");
@@ -79,6 +81,14 @@ int main() {
     check(!box.single_line_preview(),"two visible rows were shortened");
     check(eu4unicode::layout_substring_caller(0x159ff80)&&eu4unicode::layout_substring_caller(0x15a00a0),"list substring branch missing");
     check(!eu4unicode::layout_substring_caller(0x1704af0),"unrelated substring caller was included");
+    int callers=0;
+    for(const auto& site:eu4unicode::eu4_1375_profile().sites) {
+        if(std::string_view(site.name)!="layout substring caller") continue;
+        ++callers;
+        check(std::string_view(site.expected).substr(0,2)=="e8"&&eu4unicode::layout_substring_caller(site.rva+5),
+              "layout return address must follow a guarded direct call");
+    }
+    check(callers==11,"unexpected number of guarded layout calls");
     eu4unicode::native_color_assign=assign_native;
     eu4unicode::native_color_log=record_failure;
     for(int repeat=0;repeat<100;++repeat) {

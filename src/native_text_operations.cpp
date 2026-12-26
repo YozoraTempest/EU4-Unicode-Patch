@@ -66,8 +66,8 @@ std::optional<std::string> pixel_label(void* font,std::string_view text,int widt
 void fit(void* font,const EngineString* source,EngineString* output,int width,int height,const int* padding,
          bool truncate,bool breaks,bool formatted,int* output_height,bool* clipped) {
     const std::string_view text(source->data(),source->size);
-    if(pending_unit_label.consume(text)&&padding&&!breaks&&padding[0]>=0&&width/2>=padding[0]) {
-        if(const auto label=pixel_label(font,text,width-2*padding[0],formatted)) {
+    if(const auto available=pending_unit_label.take_width(text,width,padding?padding[0]:-1,breaks)) {
+        if(const auto label=pixel_label(font,text,*available,formatted)) {
             DisplayString shown(*label);
             return original_fit(font,&shown.value,output,width,height,padding,truncate,breaks,formatted,output_height,clipped);
         }

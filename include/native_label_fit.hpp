@@ -11,11 +11,13 @@ public:
         if(bytes.size()<=32000) label_.assign(bytes);
         else label_.clear();
     }
-    bool consume(std::string_view bytes) noexcept {
-        if(label_.empty()) return false;
-        const bool same=bytes==label_;
+    std::optional<int> take_width(std::string_view bytes,int width,int padding,bool breaks) noexcept {
+        if(label_.empty()) return {};
+        if(bytes!=label_) {label_.clear();return {};}
+        // A preliminary multiline fit of the same text is not the final draw.
+        if(breaks||width<=0||padding<0||padding>(width-1)/2) return {};
         label_.clear();
-        return same;
+        return width-2*padding;
     }
 private:
     std::string label_;

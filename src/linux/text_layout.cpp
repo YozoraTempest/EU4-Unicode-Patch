@@ -163,10 +163,10 @@ void real(void* font,const String* source,String* output,int width,int height,
           Vector* padding,bool truncate,bool break_lines,bool formatted,int* output_height,bool* clipped) {
     std::optional<std::string> label;
     String borrowed{};
-    if(pending_unit_label.consume(source->view())&&padding&&!break_lines&&padding->x>=0&&width/2>=padding->x) {
+    if(const auto available=pending_unit_label.take_width(source->view(),width,padding?padding->x:-1,break_lines)) {
         try {
             const auto measure=reinterpret_cast<int(*)(void*,const char*,int,bool)>(member<void**>(font,0)[0x68/8]);
-            label=fit_label_pixels(source->view(),width-2*padding->x,formatted,[&](std::string_view part) {
+            label=fit_label_pixels(source->view(),*available,formatted,[&](std::string_view part) {
                 return measure(font,part.data(),static_cast<int>(part.size()),formatted);
             });
             if(label) {borrowed=borrowed_string(*label);source=&borrowed;}

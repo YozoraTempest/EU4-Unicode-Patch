@@ -37,6 +37,7 @@ struct ExecutableHash {
     std::string sha256, error;
 };
 const ImageProfile& eu4_1375_profile();
+bool layout_substring_caller(std::size_t caller) noexcept;
 // Reads the mapped executable; never changes its bytes or runs its entry point.
 ImageCheck check_executable_image(const void* image, const ImageProfile& profile);
 // Diagnostic only. A failed file hash does not change image compatibility.
