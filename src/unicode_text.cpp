@@ -10,6 +10,10 @@ std::string encode(std::uint32_t scalar) {
 }
 Scalar decode(std::string_view text) noexcept {
     if (text.empty()) return {0, 0, false};
+    const auto lead=static_cast<unsigned char>(text.front());
+    if(lead<0x80) return {lead,1,true};
+    // Native single-byte format markers are common, not exceptional.
+    if(lead<0xc2||lead>0xf4) return {0xfffd,1,false};
     auto cursor = text.begin();
     try {
         const auto cp = utf8::next(cursor, text.end());

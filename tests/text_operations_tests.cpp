@@ -10,6 +10,19 @@ void check(bool ok,const char* message) {
 }
 }
 int main() {
+    for(const auto cp:{0xe3u,0xe4u,0xe7u,0x53e3u,0x5927u,0x53e4u,0x20023u})
+        check(!inspect_format_byte(cp,encode(cp).size()),"glyph mistaken for a format lead");
+    for(const auto cp:{0xa3u,0xa4u,0xa7u})
+        check(inspect_format_byte(cp,1)&&inspect_format_byte(cp,2),"missing native or UTF-8 command");
+    std::string scratch="§Y口古大çäã£adm|1£ @TAG ¤2§! £5, §正文";
+    const auto native=native_marker_text(scratch,scratch);
+    check(native=="\xa7Y口古大çäã\xa3" "adm|1\xa3 @TAG \xa4" "2\xa7! £5, §正文","normalization alias or literal lost");
+    check(native_marker_text(native,scratch)==native,"normalization not idempotent");
+    std::string long_text;
+    for(int i=0;i<128;++i) long_text+="甲「乙」丙，丁§!\r\n";
+    const FormattedText lines(long_text);
+    check(!lines.wrap_after(5)&&!lines.wrap_after(8)&&lines.wrap_after(11),"opening or closing punctuation");
+    check(!lines.wrap_after(14)&&lines.wrap_after(17)&&lines.wrap_after(20),"word submission before hard break");
     const std::string head="\xa3" "no ";
     for(const std::string body:{"海口有船","正门","棉布","口yes 伪条件","𠀣","古大控","çäã","图£adm£标","§Y口§!*","£5"}) {
         const auto s=head+body+"\n£yes 据点";

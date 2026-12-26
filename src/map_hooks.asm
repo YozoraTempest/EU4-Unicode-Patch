@@ -13,7 +13,7 @@ EXTERN shape_country_map_text:PROC
 EXTERN shape_province_map_text:PROC
 EXTERN map_paragraph_active:PROC
 EXTERN prepare_fit_wrap:PROC
-EXTERN fit_wrap_before:PROC
+EXTERN fit_wrap_after:PROC
 EXTERN g_country_shape_return:QWORD
 EXTERN g_province_shape_return:QWORD
 EXTERN g_country_gap_return:QWORD
@@ -130,9 +130,8 @@ map_fit_wrap_hook PROC
     je map_fit_wrap_allowed
 map_fit_wrap_boundary:
     SAVE_CONTEXT
-    mov rcx, rbx
-    mov edx, edi
-    call fit_wrap_before
+    mov ecx, edi
+    call fit_wrap_after
     test al, al
     jz map_fit_wrap_blocked
     RESTORE_CONTEXT

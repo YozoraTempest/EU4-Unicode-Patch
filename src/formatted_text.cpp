@@ -45,6 +45,28 @@ TextUnit native_text_unit(std::string_view text,std::size_t offset,bool formatte
     }
     return {TextUnitKind::glyph,scalar.value,offset,end};
 }
+std::string_view native_marker_text(std::string_view input,std::string& storage) {
+    if(input.find('\xc2')==input.npos) return input;
+    std::string output;
+    std::size_t start=0;
+    for(std::size_t i=0;i<input.size();) {
+        const auto unit=native_text_unit(input,i);
+        if(unit.kind!=TextUnitKind::glyph) {
+            // Both delimiters of a £name£ command can be encoded separately.
+            for(auto j=i;j+1<unit.end;++j) {
+                if(input[j]!='\xc2'||!native_marker(static_cast<unsigned char>(input[j+1]))) continue;
+                if(!start) output.reserve(input.size());
+                output.append(input.substr(start,j-start));
+                start=j+1;
+            }
+        }
+        i=unit.end;
+    }
+    if(!start) return input;
+    output.append(input.substr(start));
+    storage=std::move(output);
+    return storage;
+}
 std::size_t strip_native_colors(char* text,std::size_t size) noexcept {
     const std::string_view source(text,size);
     std::size_t begin=0,written=0;
@@ -102,6 +124,11 @@ FormattedText::FormattedText(std::string_view text,bool formatted) {
             prefixes_.push_back(position.raw);
         if(std::binary_search(breaks.begin(),breaks.end(),position.visible))
             lines_.push_back(position.raw);
+        // ICU's mandatory break follows the newline. The engine flushes its
+        // pending word before it, including any intervening colour commands.
+        if(position.visible<visible_.size()&&
+           (visible_[position.visible]=='\n'||visible_[position.visible]=='\r'))
+            hard_breaks_.push_back(position.raw);
     }
 }
 std::size_t FormattedText::prefix(std::size_t limit) const noexcept {
@@ -111,24 +138,14 @@ std::size_t FormattedText::prefix(std::size_t limit) const noexcept {
 bool FormattedText::line_before(std::size_t offset) const noexcept {
     return std::binary_search(lines_.begin(),lines_.end(),offset);
 }
-bool native_wrap_before(const FormattedText& boundaries,std::string_view text,std::size_t last_byte) noexcept {
-    const auto offset=native_scalar_start(text,last_byte);
-    return native_measure_scalar(text.substr(offset)).value>255&&boundaries.line_before(offset);
-}
-bool native_wrap_after(const FormattedText& boundaries,std::string_view text,std::size_t last_byte,bool formatted) {
-    if(last_byte>=text.size()) return false;
-    auto next=native_scalar_next(text,native_scalar_start(text,last_byte));
-    if(boundaries.line_before(next)) return true;
-    while(next<text.size()) {
-        const auto unit=native_text_unit(text,next,formatted);
-        if(unit.kind!=TextUnitKind::color) return unit.scalar=='\n'||unit.scalar=='\r';
-        next=unit.end;
-    }
-    return true;
+bool FormattedText::wrap_after(std::size_t last_byte) const noexcept {
+    if(last_byte>=prefixes_.back()) return false;
+    const auto end=last_byte+1;
+    return line_before(end)||std::binary_search(hard_breaks_.begin(),hard_breaks_.end(),end);
 }
 std::size_t FormattedText::memory_size() const noexcept {
     return sizeof(*this)+visible_.capacity()+
-        (prefixes_.capacity()+lines_.capacity())*sizeof(std::size_t);
+        (prefixes_.capacity()+lines_.capacity()+hard_breaks_.capacity())*sizeof(std::size_t);
 }
 bool layout_substring_caller(std::uintptr_t caller) noexcept {
     constexpr std::array<std::uintptr_t,11> callers{

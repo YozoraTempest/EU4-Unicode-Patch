@@ -45,26 +45,15 @@ struct Text {
     std::string_view value;
     String native{};
     std::shared_ptr<const FormattedText> boundaries;
-    bool unicode=false,formatted,planned=false;
-    explicit Text(const String* source,bool formatted,bool own=false):value(source->view()),formatted(formatted) {
+    bool unicode=false,planned=false;
+    explicit Text(const String* source,bool formatted,bool own=false):value(source->view()) {
         if(!formatted||has_non_format_legacy_bytes(value)) {
             const auto converted=normalize_legacy_text(value,LegacyHint::consumer_guard);
             if(converted.error==LegacyError::none&&converted.modified) {
                 normalized=converted.text;value=normalized;eu4unicode::record_legacy_consumer_fallback();
             }
         }
-        if(formatted&&value.find('\xc2')!=std::string_view::npos) {
-            normalized.reserve(value.size());
-            for(std::size_t offset=0;offset<value.size();) {
-                const auto unit=decode(value.substr(offset));
-                if(unit.valid&&unit.bytes==2&&
-                   (unit.value==0xa3||unit.value==0xa4||unit.value==0xa7))
-                    normalized.push_back(static_cast<char>(unit.value));
-                else normalized.append(value.substr(offset,unit.bytes));
-                offset+=unit.bytes;
-            }
-            value=normalized;
-        }
+        if(formatted) value=native_marker_text(value,normalized);
         if(own&&normalized.empty()&&!value.empty()) {normalized=value;value=normalized;}
         for(std::size_t offset=0;offset<value.size();) {
             const auto unit=decode(value.substr(offset));
@@ -76,7 +65,7 @@ struct Text {
             std::make_shared<const FormattedText>(value,false);
     }
     bool after(std::size_t last_byte) const {
-        return boundaries&&native_wrap_after(*boundaries,value,last_byte,formatted);
+        return boundaries&&boundaries->wrap_after(last_byte);
     }
     bool wide(std::size_t last_byte) const noexcept {
         if(!unicode||last_byte>=value.size()) return false;

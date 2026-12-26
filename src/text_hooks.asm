@@ -8,7 +8,7 @@ EXTERN g_alternate_end:QWORD
 EXTERN copy_scalar:PROC
 EXTERN prepare_wrap_context:PROC
 EXTERN prepare_button_wrap:PROC
-EXTERN unicode_wrap_before:PROC
+EXTERN unicode_wrap_after:PROC
 EXTERN previous_slot:PROC
 EXTERN g_main_draw_return:QWORD
 EXTERN g_main_copy_return:QWORD
@@ -257,8 +257,8 @@ main_copy_context_ready:
     mov eax, eax
     mov [rsp+80h], rax
     RESTORE_CONTEXT
-    cmp eax, 0ffh
-    ja main_copy_plain
+    test eax, eax
+    jz main_copy_plain
     jmp qword ptr [g_main_copy_return]
 main_copy_plain:
     jmp qword ptr [g_main_measure_entry]
@@ -570,7 +570,7 @@ main_wrap_hook PROC
     jmp wrap_allow
 wrap_unicode:
     mov ecx, edi
-    call unicode_wrap_before
+    call unicode_wrap_after
     test al, al
     jz wrap_unicode_blocked
     RESTORE_CONTEXT

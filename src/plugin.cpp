@@ -54,7 +54,6 @@ std::atomic<bool> patch_enabled{false};
 thread_local std::uint32_t last_slot=0;
 thread_local std::uint32_t button_extra=0;
 thread_local std::uint32_t button_slot=0;
-thread_local std::uint32_t last_scalar_bytes=1;
 thread_local std::shared_ptr<const eu4unicode::FormattedText> active_line_breaks,button_line_breaks;
 thread_local std::shared_ptr<const eu4unicode::FormattedText> popup_line_breaks,fit_line_breaks;
 thread_local eu4unicode::FormattedTextCache formatted_cache;
@@ -1061,7 +1060,7 @@ std::uint64_t format_layout_range(const char* source,std::size_t length) noexcep
         return UINT64_MAX;
     // These fixed-size ASCII tokens are specific to this native width routine.
     if((scalar.value=='@'&&length<4)||(scalar.value=='{'&&length<3)) return UINT64_MAX;
-    return scalar.value|((scalar.value==0xa7||scalar.value==0xa3||scalar.value==0xa4)?
+    return scalar.value|(eu4unicode::native_marker(scalar.value)?
         static_cast<std::uint64_t>(scalar.bytes-1)<<32:0);
 }
 std::uint64_t decode_z(const char* text) noexcept {
@@ -1077,10 +1076,12 @@ std::uint64_t decode_z(const char* text) noexcept {
 std::uint64_t copy_scalar(const char* source,std::size_t remaining,char* destination,std::size_t available) noexcept {
     auto scalar=eu4unicode::decode({source,remaining});
     const auto consumed=scalar.bytes?scalar.bytes:1;
-    last_scalar_bytes=static_cast<std::uint32_t>(consumed);
     last_slot=scalar.valid?eu4unicode::bitmap_slot(scalar.value):eu4unicode::cp1252_scalar(static_cast<unsigned char>(*source));
     if(consumed<=available) std::memcpy(destination,source,consumed);
-    return last_slot | (static_cast<std::uint64_t>(consumed-1)<<32);
+    // main_measure_hook reads last_slot. The copy hook only needs to know
+    // whether the engine may inspect the final byte for formatting.
+    return static_cast<std::uint64_t>(eu4unicode::inspect_format_byte(last_slot,consumed)) |
+        (static_cast<std::uint64_t>(consumed-1)<<32);
 }
 void prepare_wrap_context(const char* source,std::size_t length) noexcept {
     active_line_breaks.reset();
@@ -1089,22 +1090,16 @@ void prepare_wrap_context(const char* source,std::size_t length) noexcept {
         active_line_breaks=formatted_boundaries(value);
     } catch(...) { log("Unicode line boundary preparation failed."); }
 }
-bool unicode_wrap_before(std::uint32_t last_byte) noexcept {
-    if(!active_line_breaks || last_byte+1<last_scalar_bytes) return false;
-    const auto offset=last_byte+1-last_scalar_bytes;
-    return active_line_breaks->line_before(offset);
+bool unicode_wrap_after(std::uint32_t last_byte) noexcept {
+    return active_line_breaks&&active_line_breaks->wrap_after(last_byte);
 }
 void prepare_fit_wrap(const EngineString* source) noexcept {
     fit_line_breaks.reset();
     try { fit_line_breaks=formatted_boundaries({source->data(),static_cast<std::size_t>(source->size)}); }
     catch(...) { log("Unicode size measurement boundary preparation failed."); }
 }
-bool fit_wrap_before(const EngineString* source,std::uint32_t last_byte) noexcept {
-    if(!fit_line_breaks) return false;
-    const auto value=std::string_view(source->data(),static_cast<std::size_t>(source->size));
-    // Match the drawing routine: the current glyph has already contributed
-    // its advance, and a wrap moves that glyph onto the following line.
-    return eu4unicode::native_wrap_before(*fit_line_breaks,value,last_byte);
+bool fit_wrap_after(std::uint32_t last_byte) noexcept {
+    return fit_line_breaks&&fit_line_breaks->wrap_after(last_byte);
 }
 void prepare_button_wrap(const EngineString* source) noexcept {
     button_line_breaks.reset();
@@ -1112,7 +1107,7 @@ void prepare_button_wrap(const EngineString* source) noexcept {
     catch(...) { log("Unicode button line boundary preparation failed."); }
 }
 bool button_wrap_after(std::uint32_t offset) noexcept {
-    return button_line_breaks&&button_line_breaks->line_before(static_cast<std::size_t>(offset)+button_extra+1);
+    return button_line_breaks&&button_line_breaks->wrap_after(static_cast<std::size_t>(offset)+button_extra);
 }
 std::uint64_t previous_button_slot() noexcept { return button_slot; }
 std::uint64_t previous_slot() noexcept { return last_slot; }
@@ -1131,7 +1126,7 @@ std::uint64_t format_scalar(const char* source) noexcept {
     const auto slot=static_cast<std::uint32_t>(packed);
     // Only the engine's actual format introducers advance before its parser.
     // Ordinary Unicode characters proceed to the UTF-8 glyph iterator.
-    return (slot==0xa7 || slot==0xa3 || slot==0xa4) ? packed : slot;
+    return eu4unicode::native_marker(slot) ? packed : slot;
 }
 void reset_button_extra() noexcept { button_extra=0; }
 bool append_icon_tail(EngineString* target,const char* source) {
@@ -1156,7 +1151,7 @@ void prepare_popup_wrap(const EngineString* source) noexcept {
     try { popup_line_breaks=formatted_boundaries({source->data(),static_cast<std::size_t>(source->size)}); }
     catch(...) { log("Unicode popup line boundary preparation failed."); }
 }
-bool popup_wrap_after(std::uint32_t last_byte) noexcept { return popup_line_breaks&&popup_line_breaks->line_before(static_cast<std::size_t>(last_byte)+1); }
+bool popup_wrap_after(std::uint32_t last_byte) noexcept { return popup_line_breaks&&popup_line_breaks->wrap_after(last_byte); }
 std::uint64_t map_scalar_size(const EngineString* source,std::size_t offset) noexcept {
     if(offset>=source->size) return 1;
     const auto scalar=eu4unicode::decode({source->data()+offset,static_cast<std::size_t>(source->size)-offset});
