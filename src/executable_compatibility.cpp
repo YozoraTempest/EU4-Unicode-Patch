@@ -1,4 +1,5 @@
 #include "executable_compatibility.hpp"
+#include "script_token_contract.hpp"
 #include <windows.h>
 #include <bcrypt.h>
 #include <algorithm>
@@ -60,7 +61,7 @@ struct HashHandles {
     ~HashHandles() { if(hash) BCryptDestroyHash(hash);if(algorithm) BCryptCloseAlgorithmProvider(algorithm,0); }
 };
 }
-ImageCheck check_executable_image(const void* image,const ImageProfile& profile) {
+ImageCheck check_executable_image(const void* image,const ImageProfile& profile,const ImageCheck* initial) {
     ImageCheck result;
     auto fail=[&](std::string error){result.error=std::move(error);return result;};
     IMAGE_DOS_HEADER dos{};
@@ -123,6 +124,16 @@ ImageCheck check_executable_image(const void* image,const ImageProfile& profile)
         if(!range_valid(site.rva,expected.size(),site.access))
             return fail(position(site.name,site.rva,"required bytes are out of bounds or unreadable"));
         const auto actual=reinterpret_cast<const unsigned char*>(image)+site.rva;
+        if(site.rule==ImageRule::script_token) {
+            const auto error=check_script_token(static_cast<const unsigned char*>(image),site.rva,
+                                                expected,range_valid,result.script_token);
+            if(!error.empty()) return fail(error);
+            if(initial&&(!initial->compatible||initial->script_token.classifier!=result.script_token.classifier||
+                         initial->script_token.table!=result.script_token.table))
+                return fail(position(site.name,site.rva,"GetTok classifier or table changed before activation"));
+            ++result.checked_sites;
+            continue;
+        }
         const auto mismatch=std::mismatch(expected.begin(),expected.end(),actual);
         if(mismatch.first!=expected.end()) {
             const auto offset=static_cast<std::size_t>(mismatch.first-expected.begin());

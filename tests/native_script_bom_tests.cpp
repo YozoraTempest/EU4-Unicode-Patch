@@ -1,3 +1,4 @@
+#include "native_legacy_import.hpp"
 #include "native_script_bom.hpp"
 #include <array>
 #include <cstdint>
@@ -81,6 +82,80 @@ eu4unicode::NativeScriptLexer* stream_constructor(eu4unicode::NativeScriptLexer*
     lexer->input=input;
     return lexer;
 }
+// Controlled reader for the wrapper, not execution of the mapped game code.
+// Model just quoted strings, words and '='. The original path classifies
+// signed bytes; the fast path indexes the ASCII table only for nonnegatives.
+bool original_space(int c) {
+    return c==' '||(c>='\t'&&c<='\r');
+}
+bool inline_space(int c) {
+    if(c<0) return original_space(c);
+    static const auto table=[] {
+        std::array<unsigned short,128> bits{};
+        for(auto i:{9,10,11,12,13,32}) bits[i]=8;
+        return bits;
+    }();
+    return (table[c]&8)!=0;
+}
+template<bool (*space)(int)>
+int simulated_read(eu4unicode::NativeScriptLexer* lexer) {
+    if(lexer->flags[4]) {
+        lexer->flags[4]=0;
+        return static_cast<int>(lexer->previous_token);
+    }
+    auto& input=*static_cast<Input*>(lexer->input);
+    auto next=[&]() {
+        signed char c;
+        if(!read(&input,&c,1)) return -1;
+        return static_cast<int>(c);
+    };
+    int c;
+    do {c=next();} while(space(c));
+    if(c==-1) return 0;
+    const bool quoted=c=='"';
+    lexer->token_type=quoted?2:c=='='?1:15;
+    if(quoted) c=next();
+    std::size_t n=0;
+    while(c!=-1&&(quoted?c!='"':!space(c)&&c!='=')) {
+        if(n<sizeof(lexer->text)-1) lexer->text[n++]=static_cast<char>(c);
+        c=next();
+    }
+    if(lexer->token_type==1) lexer->text[n++]='=';
+    else if(!quoted&&c=='=') --input.cursor;
+    lexer->text[n]=0;
+    return c!=-1;
+}
+void check_reader(eu4unicode::NativeScriptTokenRead reader) {
+    using namespace eu4unicode;
+    original_script_token=reader;
+    const std::string prefix="\xef\xbb\xbf \t\r\n\v\f";
+    const std::string key=u8"中文",quoted="\"\x10-N x\"";
+    Input input{methods.data(),prefix+key+"="+quoted+" \x10-N "+std::string(511,'a')+" "+std::string(512,'b')+" "};
+    NativeScriptLexer lexer{};
+    construct_script_stream(&lexer,&input,false);
+    std::size_t cursor=prefix.size();
+    auto expect=[&](unsigned type,const std::string& text,std::size_t advance) {
+        cursor+=advance;
+        check(read_legacy_script_token(&lexer)==1&&lexer.token_type==type&&lexer.text==text,
+              "simulated token type, conversion and termination");
+        check(position(&input)==static_cast<std::int64_t>(cursor),"reader owns input position");
+    };
+    expect(15,key,key.size());
+    expect(1,"=",1);
+    expect(2,u8"中 x",quoted.size());
+    lexer.flags[4]=1;lexer.previous_token=1;
+    const int reads=input.reads;
+    expect(2,u8"中 x",0);
+    check(!lexer.flags[4]&&input.reads==reads,"replay consumes no input");
+    expect(15,u8"中",5);
+    expect(15,std::string(511,'a'),512);
+    expect(15,std::string(511,'b'),513);
+    check(!read_legacy_script_token(&lexer)&&cursor==input.bytes.size()&&lexer.token_type==15,
+          "EOF preserves completed token state");
+    input.bytes+="\x10-N";
+    check(!read_legacy_script_token(&lexer)&&std::string_view(lexer.text)=="\x10-N",
+          "zero return suppresses conversion of unfinished text");
+}
 }
 int main() {
     const std::string bom="\xef\xbb\xbf";
@@ -127,5 +202,7 @@ int main() {
     constructed_input=nullptr;
     check(eu4unicode::construct_script_file(&lexer,&path)==&lexer&&lexer.input==nullptr,
           "file-open failure retains the native lexer");
-    std::cout<<"PASS: script UTF-8 signatures, source preservation and native lexer construction.\n";
+    check_reader(simulated_read<original_space>);
+    check_reader(simulated_read<inline_space>);
+    std::cout<<"PASS: script signatures, constructors and simulated GetTok reader contracts.\n";
 }

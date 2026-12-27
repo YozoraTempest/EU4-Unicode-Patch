@@ -11,11 +11,13 @@ struct ImageSection {
     ImageAccess access;
     const char* name;
 };
+enum class ImageRule { exact, script_token };
 struct ImageSite {
     std::size_t rva;
     const char* expected;
     const char* name;
     ImageAccess access=ImageAccess::code;
+    ImageRule rule=ImageRule::exact;
 };
 struct ImageRange {
     std::size_t rva, size;
@@ -28,7 +30,11 @@ struct ImageProfile {
     std::vector<ImageSite> sites;
     std::vector<ImageRange> ranges;
 };
+struct ScriptTokenLayout {
+    std::size_t classifier=0, table=0;
+};
 struct ImageCheck {
+    ScriptTokenLayout script_token;
     bool compatible=false;
     std::size_t checked_sites=0;
     std::string error;
@@ -39,7 +45,8 @@ struct ExecutableHash {
 const ImageProfile& eu4_1375_profile();
 bool layout_substring_caller(std::size_t caller) noexcept;
 // Reads the mapped executable; never changes its bytes or runs its entry point.
-ImageCheck check_executable_image(const void* image, const ImageProfile& profile);
+ImageCheck check_executable_image(const void* image, const ImageProfile& profile,
+                                  const ImageCheck* initial=nullptr);
 // Diagnostic only. A failed file hash does not change image compatibility.
 ExecutableHash executable_hash(const std::filesystem::path& file);
 }
