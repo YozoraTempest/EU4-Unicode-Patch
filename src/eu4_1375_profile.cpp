@@ -1,3 +1,4 @@
+#include "native_editor_layout.hpp"
 #include "executable_compatibility.hpp"
 
 namespace eu4unicode {
@@ -18,6 +19,12 @@ constexpr ImageSite layout_substring_calls[]{
     {0x15a009b,"e8504a1600488bd0498bcde8854eaffe488d4d98","layout substring caller"},
 };
 
+constexpr ImageSite chat_insert{0x83eadb,"e8a080cf00eb04","temporary chat editor insertion"};
+constexpr ImageSite tooltip_insert{0x1415f33,"e8480c12004d8b6508","temporary tooltip editor insertion"};
+// History calls the reset-and-insert setter. Its tail jump through slot
+// +A0 preserves the return address, then the caller reads the wrapped rows.
+constexpr ImageSite history_insert{0x108bc72,"e899a94a00c6858003000000488d9530010000488d8d80020000e87fc34a00","history insertion and row read"};
+
 ImageProfile make_profile() {
     ImageProfile profile{
         "EU4 1.37.5 x64",
@@ -35,7 +42,7 @@ ImageProfile make_profile() {
             {0x1dc380,"48895c240848896c2410488974241848897c24204154415641574883ec204863411433f64c8bf285c07e4e4c8b7a18488be84c8b62108bfe488b59080f1f4000498bd64983ff107203498b1648837b1810488bcb4c8b43107203488b0b4d3bc47509e86992850185c07432ffc648ffc74883c320483bfd7cc7b8ffffffff488b5c2440488b6c2448488b742450488b7c24584883c420415f415e415cc38bc6ebdd","native enabled descriptor matching"},
             {0x313f65,"498bf14d8bf0488bf94533ff","generated name culture register"},
             {0x816dd5,"3c2b753980bef1190000007426488b8630030000488b887003000080795400751280795500750c498bc8e8cc7ef5ff84c07445488bcee8c0880000eb3b3c2d753e","campaign speed character dispatch"},
-            {0x83eadb,"e8a080cf00eb04","temporary chat editor insertion"},
+            chat_insert,
             {0x3141a4,"498b86880000004584d27419488d88e00000004d8d8ec800000048894c2420410fb6d2eb144805c80000004d8d8eb0000000488944242033d2e80ec0f6ff","generated name culture selection"},
             {0x314285,"488b55784c8b42104d85c07556488b45504c8b00488b4808492bc848c1f90583f9057e0f8b456899f7f948c1e2054903d0eb2c488b0db9bb02024881c128250000448b4568498bd6e8bef147004885c07425483b05923a0402741c488d50084c8b421048837a18107203488b12488d4c2430e8f4efd7ff0f104424300f11070f104c24400f114f10488d4df0e84a0bd8ff90","generated surname selection and hook"},
             {0xa4b2d4,"488bda488bf933f68975b0","person name owner register"},
@@ -170,7 +177,15 @@ ImageProfile make_profile() {
             {0x1536c32,"e859295eff","native text/font code"},
             {0x15354e0,"48895c240848896c2410488974241848897c24204156","consume_editor_commit"},
             {0x1536b80,"488bc44889580848897010488978184c896020","insert_editor_commit"},
-            {0x1415f33,"e8480c12004d8b6508","temporary tooltip editor insertion"},
+            tooltip_insert,
+            {0x108bc36,"41b1014c8bc0488d8d80020000e8789e4a00","history buffer construction"},
+            {0x108bc67,"488d5578488d8d80020000","history text and stack buffer"},
+            history_insert,
+            {0x108bdeb,"488d8d80020000e8799e4a00","history buffer destruction"},
+            {0x1535ac0,"33d2488951084889511089511888511c885128ff053f36f20048895120488d05a4bf85004889014889513048c741480f00000048895140","history buffer initialization"},
+            {0x1535c70,"40534883ec20488d050bbe8500488bd9488901","history buffer destructor"},
+            {0x153804b,"488b01ff90a0010000","history row cache dispatch"},
+            {0x1536610,"48895c2410574883ec20488bda488bf94883c130488d15251b70004533c0e8ddeab5fe33c0c6870101000001488d4f70894424304533c0894754488d15ff1a7000888790000000e8b4eab5fe488b07488bd3488bcf488b5c24384883c4205f48ffa0a0000000","editor reset and insertion dispatch"},
             {0x14e9cac,"488b01488d5310ff5008","native text/font code"},
             {0x153560a,"488d542420ff90a0000000","native text/font code"},
             {0x836f33,"0f1003488bd00f11000f104b100f1148100f1043200f1140200f104b300f1148300f1043400f114040f20f104b50f20f114850","native text/font code"},
@@ -400,6 +415,12 @@ ImageProfile make_profile() {
     for(const auto& site:layout_substring_calls) profile.sites.push_back(site);
     return profile;
 }
+}
+
+EditorInsertSource editor_insert_source(std::size_t caller) noexcept {
+    if(caller==history_insert.rva+5) return EditorInsertSource::history;
+    if(caller==tooltip_insert.rva+5||caller==chat_insert.rva+5) return EditorInsertSource::temporary_layout;
+    return EditorInsertSource::editor;
 }
 
 bool layout_substring_caller(std::size_t caller) noexcept {

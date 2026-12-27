@@ -79,7 +79,7 @@ void script_token_checks() {
     put(slot,f.image+table);
     for(auto c:{9,10,11,12,13,32}) f.image[table+c*2]=std::byte{8};
     const auto stock=check();
-    require(stock.compatible&&stock.checked_sites==371&&stock.script_token.classifier==original,"Stock lexer");
+    require(stock.compatible&&stock.checked_sites==379&&stock.script_token.classifier==original,"Stock lexer");
     auto reject_flip=[&](std::size_t at) {
         f.image[at]^=std::byte{1};
         const auto result=check();
@@ -87,6 +87,10 @@ void script_token_checks() {
         if(result.compatible||result.error.empty()) throw std::runtime_error("Accepted change at "+std::to_string(at));
     };
     for(const auto& site:p.sites) if(site.rule==ImageRule::exact) reject_flip(site.rva);
+    // History layout relies on the stack operands, reset setter's tail jump,
+    // wrapped-row read and destruction of that same instance.
+    for(const auto at:{0x108bc6a,0x108bc6e,0x108bc73,0x1536671,0x108bc8d,0x108bdee})
+        reject_flip(at);
     for(const auto at:{original+1,original+6,0x1a6ba88ull+36,0x1a775bcull,0x1b66550ull,0x1faf54cull})
         reject_flip(at);
     auto relative=[&](std::size_t next,std::size_t dest) {
@@ -105,7 +109,7 @@ void script_token_checks() {
     require(!check().compatible,"Old back edge into optimized loop");
     hex(reader+0x2ad,"9c");
     const auto fast=check();
-    require(fast.compatible&&fast.checked_sites==371&&check(&fast).compatible,"Inline ASCII path");
+    require(fast.compatible&&fast.checked_sites==379&&check(&fast).compatible,"Inline ASCII path");
     require(!check(&stock).compatible,"Implementation replaced before activation");
     relative(reader+0x59,original);
     require(!check().compatible,"Original prefix with optimized loop");

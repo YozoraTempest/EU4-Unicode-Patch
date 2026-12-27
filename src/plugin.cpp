@@ -10,6 +10,7 @@
 #include "native_text_operations.hpp"
 #include "unicode_editor.hpp"
 #include "native_editor_text.hpp"
+#include "native_editor_layout.hpp"
 #include "native_editor_presentation.hpp"
 #include "native_text_event.hpp"
 #include "unicode_search.hpp"
@@ -715,7 +716,7 @@ bool editor_key(void* widget,const KeyEvent* event) {
     } catch(...) { log("Unicode editor key handling failed; native action retained.");return original_editor_key(widget,event); }
 }
 using EditorCharacter=bool(*)(void*,const char*);
-using EditorInsert=void(*)(void*,const EngineString*);
+using eu4unicode::EditorInsert;
 EditorCharacter original_editor_character=nullptr;
 EditorInsert original_editor_insert=nullptr;
 struct ActiveCommit { void* widget; const EngineString* text; };
@@ -723,9 +724,10 @@ thread_local ActiveCommit active_commit{};
 void insert_editor_commit(void* widget,const EngineString* text) {
     const auto caller=reinterpret_cast<std::uintptr_t>(_ReturnAddress())-
         reinterpret_cast<std::uintptr_t>(image);
-    // Tooltip and chat layout use temporary editors to wrap native formatted text.
-    // It has no interactive caret or undo history, and permits CP1252 commands.
-    if(caller==0x1415f38||caller==0x83eae0) { original_editor_insert(widget,text);return; }
+    // Layout can contain native one-byte color commands. Only interactive
+    // commits need a UTF-8 document, undo history and grapheme alignment.
+    if(eu4unicode::try_layout_insert(eu4unicode::editor_insert_source(caller),widget,text,
+            eu4unicode::focused_native_editor(),active_commit.widget,original_editor_insert)) return;
     EditorTransaction transaction(widget);
     if(caller==0x1535615&&active_commit.widget==widget&&active_commit.text)
         text=active_commit.text;

@@ -1,11 +1,15 @@
 #include "native_label_fit.hpp"
+#include "native_editor_layout.hpp"
+#include "native_editor_text.hpp"
 #include "executable_compatibility.hpp"
 #include "native_color_strip.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <new>
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -14,6 +18,81 @@ int assignments=0,logs=0;
 bool fail_before=false,fail_after=false;
 void check(bool value,const char* message) {
     if(!value) { std::cerr<<"FAIL: "<<message<<'\n';std::exit(1); }
+}
+int layout_writes=0;
+std::string layout_text;
+void write_layout(void*,const EngineString* text) {
+    ++layout_writes;
+    layout_text.assign(text->data(),static_cast<std::size_t>(text->size));
+}
+// The game constructs and destroys the history buffer in the same stack slot
+// for each ruler. The source string is at rbp+78h and the buffer at rbp+280h.
+struct HistoryFrame {
+    EngineString input{};
+    std::byte gap[0x208-sizeof(EngineString)]{};
+    alignas(void*) std::byte widget[0x160]{};
+    HistoryFrame() {
+        new(widget+0x30) EngineString{};
+        widget[0xd9]=std::byte{1};
+    }
+};
+static_assert(offsetof(HistoryFrame,widget)==0x208);
+void check_editor_layout() {
+    using namespace eu4unicode;
+    constexpr std::size_t history=0x108bc77;
+    const auto source=editor_insert_source(history);
+    check(source==EditorInsertSource::history,"history setter must retain its return address");
+    alignas(HistoryFrame) std::byte slot[sizeof(HistoryFrame)];
+    const std::string colored="\xa7Y漫长的\xa7!\xa7YHundred Years War\xa7!";
+    for(const auto& value:{colored,std::string("plain"),std::string("中文"),colored}) {
+        auto* frame=new(slot) HistoryFrame{};
+        frame->input.storage.pointer=value.c_str();
+        frame->input.capacity=std::max<std::size_t>(16,value.size());
+        frame->input.size=value.size();
+        const auto before=layout_writes;
+        check(try_layout_insert(source,frame->widget,&frame->input,nullptr,nullptr,write_layout),
+              "fresh history buffer went through editor transactions");
+        check(layout_writes==before+1&&layout_text==value,"native layout must receive the original bytes once");
+        frame->~HistoryFrame();
+    }
+
+    HistoryFrame frame;
+    auto* widget=frame.widget;
+    const auto* text=&frame.input;
+    for(auto caller:{0x1415f38u,0x83eae0u})
+        check(try_layout_insert(editor_insert_source(caller),widget,text,nullptr,nullptr,write_layout),
+              "tooltip or chat layout lost its native insertion");
+    const auto before=layout_writes;
+    for(auto caller:{history-1,history+1,std::size_t{0x1535615}})
+        check(!try_layout_insert(editor_insert_source(caller),widget,text,nullptr,nullptr,write_layout),
+              "unknown or interactive call treated as layout");
+    const auto* outer=reinterpret_cast<const std::byte*>(&frame)+offsetof(HistoryFrame,widget)-0xc8;
+    check(!try_layout_insert(source,widget,text,outer,nullptr,write_layout),"focused editor excluded");
+    check(!try_layout_insert(source,widget,text,nullptr,widget,write_layout),"active commit excluded");
+    EngineString unrelated{};
+    check(!try_layout_insert(source,widget,&unrelated,nullptr,nullptr,write_layout),"unrelated stack operands");
+    auto heap=std::make_unique<HistoryFrame>();
+    check(!try_layout_insert(source,heap->widget,&heap->input,nullptr,nullptr,write_layout),"persistent buffer excluded");
+    for(auto offset:{8,0x40,0x54,0x56,0x90,0xd9}) {
+        widget[offset]^=std::byte{1};
+        check(!try_layout_insert(source,widget,text,nullptr,nullptr,write_layout),"unexpected editor state accepted");
+        widget[offset]^=std::byte{1};
+    }
+    check(layout_writes==before,"interactive fallback already wrote text");
+
+    // Non-UTF-8 color markers are legal for display only. The real editor
+    // must still reject them before requesting any layout rows.
+
+    auto* document=reinterpret_cast<EngineString*>(widget+0x30);
+    document->capacity=15;
+    for(const auto* invalid:{"\xa7Y","\xe4\xb8","\xff"}) {
+        document->size=std::strlen(invalid);
+        std::memcpy(document->storage.inline_bytes,invalid,document->size);
+        bool rejected=false;
+        try { native_edit_align_commit(widget); }
+        catch(const std::invalid_argument& error) {rejected=std::string_view(error.what())=="Native editor document is not UTF-8";}
+        check(rejected,"interactive UTF-8 validation was relaxed");
+    }
 }
 EngineString* assign_native(EngineString* target,const char* bytes,std::uint64_t length) {
     ++assignments;
@@ -56,6 +135,7 @@ void check_native(std::string input,const std::string& expected) {
 }
 }
 int main() {
+    check_editor_layout();
     eu4unicode::PendingLabel next;
     next.produced("Unit");
     check(!next.take_width("Other",154,4,false)&&!next.take_width("Unit",154,4,false),"stale unit label intent");
@@ -115,5 +195,5 @@ int main() {
     fail_after=false;
     check(logs==2,"native failures were not contained and reported");
     check_native(u8"§Y恢复§!",u8"恢复");
-    std::cout<<"PASS: native color stripping, output construction, source ownership and exception boundary.\n";
+    std::cout<<"PASS: temporary layout, strict editor UTF-8, native color stripping, ownership and exception boundary.\n";
 }
