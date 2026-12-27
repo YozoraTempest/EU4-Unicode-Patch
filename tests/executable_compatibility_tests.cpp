@@ -1,5 +1,6 @@
 #include "executable_compatibility.hpp"
-#include <windows.h>
+#include "../src/script_token_contract.hpp"
+#include <cstdio>
 #include <array>
 #include <cstring>
 #include <fstream>
@@ -10,9 +11,10 @@
 namespace {
 void require(bool value,const char* message) {if(!value) throw std::runtime_error(message);}
 struct Fixture {
-    std::byte* image=static_cast<std::byte*>(VirtualAlloc(nullptr,0x9000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE));
+    std::byte* image;
     IMAGE_DOS_HEADER* dos=nullptr;IMAGE_NT_HEADERS64* nt=nullptr;IMAGE_SECTION_HEADER* sections=nullptr;
-    Fixture() {
+    explicit Fixture(std::size_t size=0x9000)
+        :image(static_cast<std::byte*>(VirtualAlloc(nullptr,size,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE))) {
         require(image!=nullptr,"Allocate test image");
         dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);dos->e_magic=IMAGE_DOS_SIGNATURE;dos->e_lfanew=0x80;
         nt=reinterpret_cast<IMAGE_NT_HEADERS64*>(image+0x80);nt->Signature=IMAGE_NT_SIGNATURE;
@@ -42,8 +44,109 @@ eu4unicode::ImageProfile profile() {
         {{0x1010,"4889","test hook"},{0x2010,"08","constant",ImageAccess::read}},
         {{0x3010,8,ImageAccess::write,"manager"}}};
 }
+void script_token_checks() {
+    using namespace eu4unicode;
+    using namespace eu4unicode::gettok;
+    constexpr unsigned end=0x2600000;
+    Fixture f(end);
+    f.nt->OptionalHeader.SizeOfImage=end;
+    const DWORD starts[]{0x1000,0x1b66000,0x1fb0000,0x2500000,end};
+    for(int i=0;i<4;++i) {
+        auto& section=f.sections[i];
+        section.VirtualAddress=starts[i];
+        section.Misc.VirtualSize=section.SizeOfRawData=starts[i+1]-starts[i];
+        if(i==0||i==3) {
+            section.Characteristics|=IMAGE_SCN_MEM_EXECUTE;
+            DWORD before;
+            require(VirtualProtect(f.image+starts[i],section.Misc.VirtualSize,PAGE_EXECUTE_READWRITE,&before)!=0,
+                    "Prepare code sections");
+        }
+    }
+    const auto& p=eu4_1375_profile();
+    const auto check=[&](const ImageCheck* initial=nullptr){return check_executable_image(f.image,p,initial);};
+    auto put=[&](std::size_t at,const auto& value){std::memcpy(f.image+at,&value,sizeof(value));};
+    auto hex=[&](std::size_t at,const char* bytes) {
+        for(;*bytes;bytes+=2) {
+            unsigned value;
+            require(sscanf_s(bytes,"%2x",&value)==1,"Read profile bytes");
+            f.image[at++]=static_cast<std::byte>(value);
+        }
+    };
+    for(const auto& site:p.sites) hex(site.rva,site.expected);
+    put(original,adapter);put(0x1a6ba88,classify);put(0x1a775bc,wide_call);
+    put(0x1b66550,std::uintptr_t{0x1faf54a});put(0x1faf54c,"GetStringTypeW");
+    constexpr std::size_t table=0x1c29ac2,reader=0x170e700,helper=0x25e01c0;
+    put(slot,f.image+table);
+    for(auto c:{9,10,11,12,13,32}) f.image[table+c*2]=std::byte{8};
+    const auto stock=check();
+    require(stock.compatible&&stock.checked_sites==371&&stock.script_token.classifier==original,"Stock lexer");
+    auto reject_flip=[&](std::size_t at) {
+        f.image[at]^=std::byte{1};
+        const auto result=check();
+        f.image[at]^=std::byte{1};
+        if(result.compatible||result.error.empty()) throw std::runtime_error("Accepted change at "+std::to_string(at));
+    };
+    for(const auto& site:p.sites) if(site.rule==ImageRule::exact) reject_flip(site.rva);
+    for(const auto at:{original+1,original+6,0x1a6ba88ull+36,0x1a775bcull,0x1b66550ull,0x1faf54cull})
+        reject_flip(at);
+    auto relative=[&](std::size_t next,std::size_t dest) {
+        put(next-4,static_cast<std::int32_t>(static_cast<std::int64_t>(dest)-static_cast<std::int64_t>(next)));
+    };
+    auto optimize=[&](std::size_t at) {
+        relative(reader+0x59,at);relative(reader+0x279,at);
+        hex(at,"85c90f8800000000488b05000000000fb7044883e008c3");
+        relative(at+8,original);relative(at+15,slot);
+    };
+    relative(reader+0x59,helper);
+    require(!check().compatible,"Optimized prefix with original loop");
+    optimize(helper);
+    hex(reader+0x24a,"410fbece85c97822488b056f2f8b00f6044808754f8d41df83f85c771a4180bc0524eb700100743ceb0de8");
+    hex(reader+0x279,"85c0753190909090");
+    require(!check().compatible,"Old back edge into optimized loop");
+    hex(reader+0x2ad,"9c");
+    const auto fast=check();
+    require(fast.compatible&&fast.checked_sites==371&&check(&fast).compatible,"Inline ASCII path");
+    require(!check(&stock).compatible,"Implementation replaced before activation");
+    relative(reader+0x59,original);
+    require(!check().compatible,"Original prefix with optimized loop");
+    relative(reader+0x59,helper);
+    for(auto off:{0,8,0x14,0x29,0x42,0xa3,0x105,0x24c,0x251,0x255,0x25c,0x26b,0x271,0x275,
+                  0x283,0x28d,0x2ad,0x2d8,0x2f4,0x35e,0x36f,0x38f,0x41c,0x424,0x48c})
+        reject_flip(reader+off);
+    for(unsigned i=0;i<23;++i) reject_flip(helper+i);
+    f.image[table+2]^=std::byte{1};
+    require(check(&fast).compatible,"Unrelated classification bits are immaterial");
+    for(auto c:{9,32,65,127}) {
+        f.image[table+c*2]^=std::byte{8};
+        require(!check().compatible,"Whitespace bit changed");
+        f.image[table+c*2]^=std::byte{8};
+    }
+    std::memcpy(f.image+table+0x400,f.image+table,256);
+    put(slot,f.image+table+0x400);
+    require(check().compatible&&!check(&fast).compatible,"Table may move only across launches");
+    put(slot,std::uintptr_t{0});
+    require(!check().compatible,"Missing table");
+    put(slot,f.image+end-1);
+    require(!check().compatible,"Truncated table");
+    put(slot,f.image+table);
+    optimize(helper+0x100);
+    require(check().compatible&&!check(&fast).compatible,"Relocated helper accepted only across launches");
+    relative(reader+0x279,helper);
+    require(!check().compatible,"Two different valid helpers");
+    optimize(0x1c29000);
+    require(!check().compatible,"Valid helper bytes in non-code section");
+    put(reader+0x55,0x80000220u);put(reader+0x275,0x80000000u);
+    require(!check().compatible,"Negative leading call target");
+    for(auto dest:{end-1,end+0x100,0x80000000u}) {
+        relative(reader+0x59,dest);relative(reader+0x279,dest);
+        require(!check().compatible,"Inaccessible or non-code helper");
+    }
+    optimize(helper);
+    f.protect(helper&~0xfffull,PAGE_NOACCESS);
+    require(!check().compatible,"Unreadable helper");
 }
-int main() {
+}
+int main(int argc,char** argv) {
     try {
         Fixture f;auto p=profile();
         const auto check=[&]{return eu4unicode::check_executable_image(f.image,p);};
@@ -93,6 +196,11 @@ int main() {
         require(!eu4unicode::check_executable_image(nullptr,p).compatible,"Null image rejected");
         require(!eu4unicode::check_executable_image(reinterpret_cast<void*>(1),p).compatible,"Invalid image pointer rejected");
         require(check().compatible,"Valid image still passes after rejected cases");
+        script_token_checks();
+        if(argc==2&&std::strcmp(argv[1],"--image-only")==0) {
+            std::cout<<"Executable layout, all exact sites and GetTok contracts passed.\n";
+            return 0;
+        }
         const auto path=std::filesystem::temp_directory_path()/("eu4-unicode-hash-"+std::to_string(GetCurrentProcessId())+".tmp");
         {std::ofstream out(path,std::ios::binary);out<<"abc";}
         const auto hash=eu4unicode::executable_hash(path);

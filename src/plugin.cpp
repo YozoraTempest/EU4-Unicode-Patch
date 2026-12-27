@@ -1714,7 +1714,7 @@ bool initialize(HMODULE module) {
         log("Native Win-key release recovery enabled.");
     }
     // Hook creation has not changed the executable. Recheck immediately before writes.
-    const auto activation=eu4unicode::check_executable_image(image,eu4unicode::eu4_1375_profile());
+    const auto activation=eu4unicode::check_executable_image(image,eu4unicode::eu4_1375_profile(),&compatibility);
     if(!activation.compatible) {log(activation.error.c_str());return false;}
     bool constants_ok=true;
     for(const auto& patch:constants) {

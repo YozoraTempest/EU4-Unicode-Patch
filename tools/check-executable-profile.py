@@ -11,6 +11,14 @@ ranges = [(int(rva, 16), int(size, 0)) for rva, size in
           re.findall(r'\{(0x[0-9a-f]+),(0x[0-9a-f]+|[0-9]+),ImageAccess::', ranges_source)]
 if not sites:
     raise ValueError('Empty executable profile')
+# A structural site covers its hook entry, but cannot supply exact bytes
+# for a separate guard or patch write in either supported implementation.
+token = [site for site in sites if site[2] == 'read_legacy_script_token']
+if (len(token) != 1 or token[0][0] != 0x170e700 or len(token[0][1]) != 0x4f0 or
+        source.count('ImageRule::script_token') != 1 or
+        '"read_legacy_script_token",ImageAccess::code,ImageRule::script_token' not in source):
+    raise ValueError('Missing or ambiguous GetTok contract')
+exact = [site for site in sites if site != token[0]]
 guarded = [(rva, len(value)) for rva, value, _ in sites] + ranges
 
 def covered(rva, size=1):
@@ -19,6 +27,8 @@ def covered(rva, size=1):
 for first, value, name in sites:
     for second, other, other_name in sites:
         begin, end = max(first, second), min(first + len(value), second + len(other))
+        if begin < end and (name == token[0][2]) != (other_name == token[0][2]):
+            raise ValueError(f'Overlapping GetTok guard: {name} / {other_name}')
         if begin < end and value[begin-first:end-first] != other[begin-second:end-second]:
             raise ValueError(f'Conflicting guards: {name} / {other_name} at {begin:#x}')
 
@@ -42,6 +52,6 @@ plugin = (root / 'src/plugin.cpp').read_text(encoding='utf-8')
 for rva, before in re.findall(r'\{(0x[0-9a-f]+),bytes\("([0-9a-f]+)"\)', plugin):
     rva, expected = int(rva, 16), bytes.fromhex(before)
     if not any(begin <= rva and rva + len(expected) <= begin + len(value) and
-               value[rva-begin:rva-begin+len(expected)] == expected for begin, value, _ in sites):
+               value[rva-begin:rva-begin+len(expected)] == expected for begin, value, _ in exact):
         raise ValueError(f'Patch write at {rva:#x} does not have a matching byte guard')
 print(f'Executable profile: {len(sites)} byte guards; {references} fixed game references and all patch writes covered.')
